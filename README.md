@@ -39,16 +39,6 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
   two-tribe case. The Windows harness verified armed entry both before
   and after the failed scout and reproduced the stock follow-up crash.
 
-- **Cursor flicker at higher frame rates.** Scheduled presents now draw
-  and restore the software cursor as part of the frame. The harness
-  confirmed stationary cursor visibility at 30, 60, and 144 FPS.
-- **Building animations advancing too quickly at higher frame rates.**
-  Extra draws no longer advance building overlay animation. The harness
-  verified matching advancement cadence at Original and 60 FPS.
-- **Clicks becoming drags when zoomed out.** Both ends of the selection
-  box now use the same zoom transform. The harness verified that a
-  stationary click stays a click and a deliberate drag still works.
-
 See [IMPROVEMENTS.md](IMPROVEMENTS.md) for work in progress and reported
 bugs still under investigation.
 
