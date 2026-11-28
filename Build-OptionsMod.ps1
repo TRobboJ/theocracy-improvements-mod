@@ -317,4 +317,104 @@ $code.AddRange([BitConverter]::GetBytes([int]($baseAddress + $rva + $addressTabl
 $code.AddRange([byte[]](0x83,0xc4,16,0xc2,12,0))
 $code.CopyTo($patched, ($raw + $provinceModeStub))
 Install-CallRedirect 0x94454 0x94cf0 $provinceModeStub
+
+# Keep rendering building overlays on interpolated frames, while leaving
+# frame advancement and loop delays to the original province paint pass.
+foreach ($animation in @(
+    @{Site=0x6a7a4; Length=6; Stub=0xc98},
+    @{Site=0x6a7ec; Length=6; Stub=0xcb8},
+    @{Site=0x6a88f; Length=5; Stub=0xcd8}
+)) {
+    $code = [Collections.Generic.List[byte]]::new()
+    $code.AddRange([byte[]](0x83,0x3d))
+    $code.AddRange([BitConverter]::GetBytes([int]($shared + 20)))
+    $code.AddRange([byte[]](0x00,0x0f,0x85))
+    $code.AddRange([BitConverter]::GetBytes([int](0x6a8c2 - ($rva + $animation.Stub + 13))))
+    $code.AddRange([byte[]]$stock[$animation.Site..($animation.Site + $animation.Length - 1)])
+    Install-Hook $animation.Site $animation.Length $animation.Stub $code
+}
+# The tick-driven drag endpoint starts in viewport coordinates, just like
+# the button event. Map both into the same world sample before comparing.
+$dragSite = 0xdd6d1
+$dragStub = 0x880
+$dragSymbol = 0x860
+$dragIndex = 64
+[Text.Encoding]::ASCII.GetBytes('TheocracyDragPoint').CopyTo($patched, ($raw + $dragSymbol + 2))
+Set-Int32 ($raw + $lookupTable + $dragIndex) ($rva + $dragSymbol)
+Set-Int32 ($raw + $addressTable + $dragIndex) ($rva + $dragSymbol)
+$code = [Collections.Generic.List[byte]]::new()
+$code.AddRange([byte[]](0x60,0x51,0x57,0x56,0xff,0x15)) # Save registers; push y, x, province.
+$code.AddRange([BitConverter]::GetBytes([int]($baseAddress + $rva + $addressTable + $dragIndex)))
+$code.AddRange([byte[]](0x83,0xc4,12,0x89,0x04,0x24,0x89,0x54,0x24,24,0x61))
+$code.AddRange([byte[]]$stock[$dragSite..($dragSite + 4)])
+Install-Hook $dragSite 5 $dragStub $code
+
+# Compact only after the campaign writer and its explicit stream close succeed.
+$saveCloseStub = 0x8c0
+$saveCompactSymbol = 0x8a0
+$saveCompactIndex = 68
+[Text.Encoding]::ASCII.GetBytes('TheocracyCompactSave').CopyTo($patched, ($raw + $saveCompactSymbol + 2))
+Set-Int32 ($raw + $lookupTable + $saveCompactIndex) ($rva + $saveCompactSymbol)
+Set-Int32 ($raw + $addressTable + $saveCompactIndex) ($rva + $saveCompactSymbol)
+$code = [Collections.Generic.List[byte]]::new()
+$code.Add(0xe8)
+$code.AddRange([BitConverter]::GetBytes([int](0x14a260 - ($rva + $saveCloseStub + 5))))
+$code.AddRange([byte[]](0x9c,0x84,0xc0,0x74,22,0x84,0xdb,0x74,18,0x60))
+$code.AddRange([byte[]](0xff,0xb4,0x24,0xc8,0x04,0,0,0xff,0x15))
+$code.AddRange([BitConverter]::GetBytes([int]($baseAddress + $rva + $addressTable + $saveCompactIndex)))
+$code.AddRange([byte[]](0x83,0xc4,4,0x61,0x9d))
+Install-Hook 0x92afa 5 $saveCloseStub $code
+
+# Hospital tier 2 uses the ordinary birth threshold in both province paths.
+# Tier 3 keeps the stock 5476 threshold (7120 / 5476 is approximately 1.30).
+Set-Int32 0x0D69E7 0x005D8698
+Set-Int32 0x0D6D6B 0x005D8698
+
+# Both medium-hospital cost initializers read the same stock stone setting.
+# Keep the six-byte instruction footprint and load 72 stone into the same
+# registers instead of reading the stock value of 120 from selap.txt.
+([byte[]]@(0xBA, 72, 0, 0, 0, 0x90)).CopyTo($patched, 0x01C4F4)
+([byte[]]@(0xB9, 72, 0, 0, 0, 0x90)).CopyTo($patched, 0x01C616)
+
+# Fields of Life can retain faction 6 alongside its faction-7 owner
+# after the scripted mission. The battle engine has one AI slot.
+# Leave both rosters intact and defer that slot to the live owner.
+$fieldsBattleSite = 0x0486A6
+$fieldsBattleStub = 0x720
+$fieldsNextRoster = 0x0486FF
+$fieldsStockCheck = 0x0486AF
+$fieldsCode = [Collections.Generic.List[byte]]::new()
+function Add-FieldsBranch([byte[]]$Opcode, [int]$Target) {
+    $fieldsCode.AddRange($Opcode)
+    $fieldsCode.AddRange([BitConverter]::GetBytes(
+        [int]($Target - ($rva + $fieldsBattleStub + $fieldsCode.Count + 4))))
+}
+
+$fieldsCode.AddRange([byte[]](0x85,0xc0)) # test the stock live count
+Add-FieldsBranch @(0x0f,0x84) $fieldsNextRoster
+$fieldsCode.AddRange([byte[]](
+    0x83,0xff,6,0x75,0x2d,                    # cmp edi,6; jne stock check
+    0x80,0xbd,0x96,0x0a,4,0,7,0x75,0x24,    # cmp province owner,7; jne stock check
+    0x60,0x89,0xe9))                        # pushad; mov ecx,ebp
+Add-FieldsBranch @(0xe8) 0x0CD790              # native Realm province index
+$fieldsCode.AddRange([byte[]](
+    0x83,0xf8,11,0x75,0x16,                 # cmp index,11; jne restore stock
+    0x8d,0x8d,0xcf,0x0c,4,0))               # lea ecx,[ebp+0x40B7F+7*0x30]
+Add-FieldsBranch @(0xe8) 0x0A52D0              # native count of live owner units
+$fieldsCode.AddRange([byte[]](0x85,0xc0,0x61)) # test count; popad
+Add-FieldsBranch @(0x0f,0x85) $fieldsNextRoster
+$fieldsCode.AddRange([byte[]](0xeb,1,0x61,0xa1,0x64,0x7c,0x5f,0)) # stock AI pointer load
+if ([BitConverter]::ToString($stock, $fieldsBattleSite, 9) -ne '85-C0-74-55-A1-64-7C-5F-00') {
+    throw 'Unexpected stock battle roster instructions.'
+}
+if ($fieldsBattleStub + $fieldsCode.Count + 5 -gt $moduleName) {
+    throw 'Fields of Life battle stub overlaps the mod import name.'
+}
+if (@($patched[($raw + $fieldsBattleStub)..($raw + $fieldsBattleStub + $fieldsCode.Count + 4)] |
+        Where-Object { $_ -ne 0 }).Count) {
+    throw 'Fields of Life battle stub overlaps existing mod data.'
+}
+# Install-Hook resumes at FieldsStockCheck after replaying the pointer load.
+Install-Hook $fieldsBattleSite ($fieldsStockCheck - $fieldsBattleSite) $fieldsBattleStub $fieldsCode
+
 [IO.File]::WriteAllBytes($output, $patched)

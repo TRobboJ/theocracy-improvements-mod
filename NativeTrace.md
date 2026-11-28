@@ -265,3 +265,33 @@ option off and a 1068 × 546 world rectangle with it on. Space opened
 the panel at logical x=640 and x=908 respectively and restored the
 full world width when closed. Both modes passed the straight camera
 pan check.
+
+### Building overlay animation timing
+
+The Normal View overlay renderer at `0x0046A610` draws a building
+animation frame and mutates its phase or delay during the same call.
+The stock paths at `0x0046A7A4` and `0x0046A7EC` consult the engine's
+animation freeze flag. A separate path at `0x0046A88F` advances after
+drawing without consulting that flag.
+
+The builder guards all three mutation blocks with the mod's redraw-only
+flag. The independent frame scheduler sets it only around its extra
+paints. Those paints still draw the overlays. The original paint pass
+retains its existing advancement, wrapping, and delay behavior.
+
+The Halls of Freedom campaign fixture with an active Small Barracks
+produced 144 native animation advancement opportunities over 36 province
+ticks in both Original and 60 FPS. In the 60 FPS run, 720 additional
+advancement attempts were suppressed. This measures overlay timing,
+not the completion time of a queued recruit.
+
+### Zoomed drag selection
+
+The press handler stores a world-space anchor at province +0x40E2E.
+Its viewport point already passes through the inverse zoom transform.
+The tick path at `0x004DD6D1` builds the other end of the rectangle
+from clipped viewport coordinates. Both ends now use the same mapping
+before the camera origin is added. At 150% distance, a stationary press
+previously yielded a 12 × 24 rectangle in the campaign fixture. The
+corrected build yielded 0 × 0 in Original and 60 FPS. A deliberate
+drag still produced a 47 × 43 rectangle at both rates.

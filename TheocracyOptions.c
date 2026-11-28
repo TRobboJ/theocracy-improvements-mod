@@ -4,10 +4,51 @@
 #include <string.h>
 #include <stdlib.h>
 #include <wchar.h>
+#include "ProphecySaveGroups.h"
+
+__declspec(dllexport) void __cdecl TheocracyCompactSave(const char *path)
+{
+    char full_path[MAX_PATH], temporary[MAX_PATH], *filename;
+    DWORD path_length = GetFullPathNameA(path, MAX_PATH, full_path, &filename);
+    if (!path_length || path_length >= MAX_PATH || !filename || strlen(filename) != 10 ||
+        _strnicmp(filename, "save", 4) != 0 || filename[4] < '0' || filename[4] > '9' ||
+        filename[5] < '0' || filename[5] > '9' || _stricmp(filename + 6, ".tsg") != 0)
+        return;
+
+    FILE *file = fopen(full_path, "rb");
+    if (!file)
+        return;
+    long length = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    unsigned char *data = NULL;
+    size_t compacted = 0;
+    if (length >= 72 && length <= 16 * 1024 * 1024 && fseek(file, 0, SEEK_SET) == 0) {
+        data = malloc((size_t)length);
+        if (data && fread(data, 1, (size_t)length, file) == (size_t)length)
+            compacted = collapse_prophecy_groups(data, (size_t)length);
+    }
+    fclose(file);
+    if (compacted && compacted < (size_t)length) {
+        char first = *filename;
+        *filename = '\0';
+        UINT temporary_created = GetTempFileNameA(full_path, "tgc", 0, temporary);
+        *filename = first;
+        if (temporary_created) {
+            file = fopen(temporary, "wb");
+            if (file) {
+                int written = fwrite(data, 1, compacted, file) == compacted;
+                if (fclose(file) == 0 && written)
+                    ReplaceFileA(full_path, temporary, NULL, 0, NULL, NULL);
+            }
+            DeleteFileA(temporary);
+        }
+    }
+    free(data);
+}
 
 typedef struct {
     volatile LONG title_active, mouse_percent, edge_percent;
     volatile LONG mouse_x_remainder, mouse_y_remainder;
+    volatile LONG redraw_only;
 } SharedOptions;
 
 typedef struct { LONG left, top, width, height; } GameRect;
@@ -1016,14 +1057,25 @@ __declspec(dllexport) void __cdecl TheocracyZoomWheel(int delta) {
     zoom_distance = distance < 70 ? 70 : distance > 150 ? 150 : distance;
 }
 
-__declspec(dllexport) GamePoint *__cdecl TheocracyZoomPoint(void *viewport, GamePoint *point) {
-    ((LocalPoint)0x0054f160)(viewport, point);
+static void map_viewport_point(void *viewport, GamePoint *point) {
     if (viewport == zoom_viewport && zoom_width && zoom_height) {
         point->x = point->x * zoom_width / zoom_view_width + zoom_left;
         point->y = point->y * zoom_height / zoom_view_height + zoom_top;
     }
     probe_align_point(viewport, point);
+}
+
+__declspec(dllexport) GamePoint *__cdecl TheocracyZoomPoint(void *viewport, GamePoint *point) {
+    ((LocalPoint)0x0054f160)(viewport, point);
+    map_viewport_point(viewport, point);
     return point;
+}
+
+__declspec(dllexport) ULONGLONG __cdecl TheocracyDragPoint(void *province, LONG x, LONG y) {
+    void *viewport = *(void **)((unsigned char *)province + 0x40daf);
+    GamePoint point = {x, y};
+    map_viewport_point(viewport, &point);
+    return (ULONGLONG)(DWORD)point.x | ((ULONGLONG)(DWORD)point.y << 32);
 }
 
 __declspec(dllexport) void __cdecl TheocracyZoomDraw(
@@ -1282,11 +1334,17 @@ __declspec(dllexport) void __cdecl TheocracyProbeWait(unsigned microseconds) {
         volatile unsigned char *const drawing_frame = (volatile unsigned char *)0x006c0311;
         const unsigned char previous_drawing_frame = *drawing_frame;
         *drawing_frame = 1;
+        // Sample the software cursor and enqueue device input. The stock
+        // game loop still dispatches the queued gameplay events.
+        if (*(const int *)0x006c0318 == 0)
+            ((void (__cdecl *)(void))0x005500c0)();
         camera->x = probe_interpolate(probe_previous.x, probe_current.x, elapsed, tick_interval);
         camera->y = probe_interpolate(probe_previous.y, probe_current.y, elapsed, tick_interval);
         probe_rendering = TRUE;
+        shared->redraw_only = TRUE;
         ((GameMethod)0x0054eec0)(root);
         ((Paint)0x0054eef0)(root, surface);
+        shared->redraw_only = FALSE;
         probe_metrics->x = camera->x;
         probe_metrics->y = camera->y;
         probe_visible_camera = *camera;
