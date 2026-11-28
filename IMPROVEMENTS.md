@@ -22,17 +22,15 @@
 - Added a **Controls** page with editable key bindings and a reset to defaults.
 - Added camera focus when a control-group number is pressed twice.
 - Added capped mouse-wheel zoom for terrain and units while keeping the HUD fixed.
-- Added an optional **Wide Viewport** for province gameplay and anchored
-  the Space menu at its far-right edge.
 - Added **Original**, **30 FPS**, **60 FPS**, and **144 FPS** options.
   The harness checked a busy barracks at Original and 60 FPS. The tested
   animation phase, simulation cadence, and recruit completion stayed in step.
 
 ## In progress
 
-- **Widescreen polish.** Check edge scrolling, click and drag selection,
-  and HUD placement across resolutions. Full-width top and bottom artwork
-  is separate from widening the playable viewport.
+- **Wide Viewport.** The optional province view is wider and the Space
+  menu anchors to the far right. The HUD can misalign. Fix the HUD layout
+  and verify edge scrolling and selection across resolutions.
 - **Higher-FPS coverage.** Check cursor presentation and 144 FPS behavior.
   Extend building animation coverage where a mod change or regression calls
   for it.

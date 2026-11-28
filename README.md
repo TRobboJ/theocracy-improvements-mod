@@ -18,8 +18,12 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
   of the original camera distance while keeping the HUD at its usual size.
 - **Higher frame-rate options.** Choose Original, 30 FPS, 60 FPS, or
   144 FPS. Extra world draws run separately from simulation ticks.
-- **Wide Viewport.** Expand the province view horizontally and move the
-  Space menu to the far-right edge.
+
+## Work in progress
+
+- **Wide Viewport.** The optional setting widens the province view and
+  moves the Space menu to the far right. The HUD can misalign in this
+  mode. Leave Wide Viewport off if you want the stock HUD layout.
 
 ## Bugs fixed
 
@@ -67,7 +71,7 @@ Copy-Item keybinds.example.cfg build/keybinds.cfg
 3. Create a folder named `Theocracy Improvements Mod` alongside
    `theocracy-0.6.85.exe` in the Steam game folder. Copy the contents
    of `build` into it. When upgrading, keep your existing `Options.ini`
-   and `keybinds.cfg`.
+   and skip replacing `keybinds.cfg` if you want to keep your bindings.
 4. Open a PowerShell terminal in the **game folder** and run the installer.
    The execution-policy option applies only to the PowerShell process
    running this command.
@@ -91,7 +95,7 @@ replacing the mod files. It restores the verified stock executable.
 pwsh -NoProfile -ExecutionPolicy Bypass -File '.\Theocracy Improvements Mod\Install-OptionsMod.ps1' -Uninstall
 ```
 
-## Use Wide Viewport
+## Try the experimental Wide Viewport
 
 To use Wide Viewport, turn it on under Game Settings, press OK, and
 restart the game. Province gameplay uses the wider canvas. The side
