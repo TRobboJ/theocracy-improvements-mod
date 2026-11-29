@@ -442,4 +442,34 @@ Install-CallRedirect 0x90ba5 0x8f9b0 0x7a0
 Install-CallRedirect 0x8fb49 0x8f9b0 0x7a0
 Install-CallRedirect 0x8fd01 0x8f9b0 0x7a0
 
+# Wide mode extends the world to y=0. Reverse the two child registrations
+# so the top HUD draws above the world while both retain native input.
+foreach ($child in @(
+    @{Site=0xf994e; Stub=0x660; Offset=0x11277},
+    @{Site=0xf996c; Stub=0x680; Offset=0x1103b}
+)) {
+    $code = [Collections.Generic.List[byte]]::new()
+    $code.AddRange([byte[]](0x80,0x3d))
+    $code.AddRange([BitConverter]::GetBytes([int]($baseAddress + 0xf9537)))
+    $code.AddRange([byte[]](0,0x75,0x0a,0x8d,0x81))
+    $code.AddRange([BitConverter]::GetBytes([int]$child.Offset))
+    $code.AddRange([byte[]](0x89,0x44,0x24,4,0xe9))
+    $code.AddRange([BitConverter]::GetBytes([int](0x4bed0 - ($rva + $child.Stub + $code.Count + 4))))
+    $code.CopyTo($patched, ($raw + $child.Stub))
+    Install-CallRedirect $child.Site 0x4bed0 $child.Stub
+}
+
+# Derive the wide province message clip from its child width. The Realm
+# message renderer shares this routine and retains the stock clip.
+$clipSite = 0x11de02
+if ([BitConverter]::ToString($stock, $clipSite, 5) -ne 'BF-E0-01-00-00') {
+    throw 'Unexpected stock message clip instruction.'
+}
+$code = [Collections.Generic.List[byte]]::new()
+$code.AddRange([byte[]](0xbf,0xe0,1,0,0,0x9c,0x80,0x3d))
+$code.AddRange([BitConverter]::GetBytes([int]($baseAddress + 0xf9537)))
+$code.AddRange([byte[]](0,0x75,17,0x81,0x3b,0xac,0x7c,0x58,0,0x75,9))
+$code.AddRange([byte[]](0x8b,0x7b,0x30,0x81,0xef,0x44,1,0,0,0x9d))
+Install-Hook $clipSite 5 0x6a0 $code
+
 [IO.File]::WriteAllBytes($output, $patched)

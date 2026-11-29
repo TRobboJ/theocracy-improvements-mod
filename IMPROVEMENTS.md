@@ -34,9 +34,9 @@
 
 ## In progress
 
-- **Wide Viewport.** The optional province view is wider and the Space
-  menu anchors to the far right. The HUD can misalign. Fix the HUD layout
-  and verify edge scrolling and selection across resolutions.
+- **Wide Viewport.** The optional province view uses a floating top
+  HUD and a tiled bottom bar. The Space menu anchors to the right edge.
+  Broader edge-scrolling and selection coverage remains open.
 - **Higher-FPS coverage.** Check cursor presentation and 144 FPS behavior.
   Extend building animation coverage where a mod change or regression calls
   for it.

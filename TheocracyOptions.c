@@ -171,12 +171,15 @@ static BOOL get_mod_path(WCHAR *path, const WCHAR *name) {
     return TRUE;
 }
 
+#include "ProvinceHud.h"
+
 static LONG read_percent(const WCHAR *path, const WCHAR *key) {
     UINT value = GetPrivateProfileIntW(L"Options", key, 100, path);
     return value >= 25 && value <= 200 ? (LONG)value : 100;
 }
 
 typedef void *(__thiscall *ProvinceModeCtor)(void *, int, int, int);
+typedef void (__thiscall *HudControlMove)(void *, int, int, BOOL);
 
 __declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width, int height,
                                                         int format) {
@@ -195,14 +198,40 @@ __declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width,
     wide_width = (wide_width + 3) & ~3;
     if (wide_viewport && width == PROVINCE_STOCK_WIDTH && height == PROVINCE_HEIGHT &&
         wide_width > width && wide_width <= PROVINCE_MAX_WIDTH) {
-        const struct { void *operand; int stock; } layout[] = {
-            {(void *)0x00512394, 800}, // Province root width.
-            {(void *)0x004f955c, 800}, // Full-size province control.
-            {(void *)0x004fa46a, 800}, // Width used when opening/closing the side panel.
-            {(void *)0x004f950d, 640}, // Side panel left edge.
-            {(void *)0x004f9532, 640}, // Viewport width with the side panel open.
-            {(void *)0x004dd46e, 799}, // Right edge, persistent scroll.
-            {(void *)0x004dd4c7, 799}, // Right edge, accelerated scroll.
+        int extra = wide_width - width;
+        int date_shift = province_hud_shift(1, extra);
+        int gold_shift = province_hud_shift(2, extra);
+        int right_shift = extra + province_hud_shift(3, extra);
+        const struct { void *operand; int stock, shift; } layout[] = {
+            {(void *)0x00512394, 800, extra}, // Province root width.
+            {(void *)0x004f955c, 800, extra}, // Full-size province control.
+            {(void *)0x004fa46a, 800, extra}, // Width used when opening the side panel.
+            {(void *)0x004f950d, 640, extra}, // Side panel left edge.
+            {(void *)0x004f9532, 640, extra}, // Viewport width with the side panel open.
+            {(void *)0x004dd46e, 799, extra}, // Right edge, persistent scroll.
+            {(void *)0x004dd4c7, 799, extra}, // Right edge, accelerated scroll.
+            {(void *)0x004f952d, 546, 30}, // Extend both world controls into the former top bar.
+            {(void *)0x004f9557, 546, 30},
+            {(void *)0x004f9537, (int)0x8d006a1e, -30}, // Short push; preserve the following bytes.
+            {(void *)0x004f9561, (int)0x8d006a1e, -30},
+            {(void *)0x004f95ac, 413, date_shift}, // Date.
+            {(void *)0x004f95cf, 525, gold_shift}, // Gold balance.
+            {(void *)0x004f9609, 242, -24}, // Main navigation controls.
+            {(void *)0x004f964e, 0x244c8d6c, -24},
+            {(void *)0x004f9695, 0x244c8d53, -24},
+            {(void *)0x004f96c1, 150, -24},
+            {(void *)0x004f96f5, 175, -24},
+            {(void *)0x004f9729, 200, -24},
+            {(void *)0x004f9796, 267, -24},
+            {(void *)0x004f97e8, 292, -24},
+            {(void *)0x004f93a0, 666, right_shift}, // Mana jars and right-side controls.
+            {(void *)0x004f93e2, 690, right_shift},
+            {(void *)0x004f9427, 714, right_shift},
+            {(void *)0x004f946c, 738, right_shift},
+            {(void *)0x004f94b1, 762, right_shift},
+            {(void *)0x004f97ae, 610, right_shift},
+            {(void *)0x004f9825, 623, right_shift},
+            {(void *)0x004fa6ee, 768, extra}, // Bottom-right ornament.
         };
         enum { OPERANDS = sizeof(layout) / sizeof(layout[0]) };
         DWORD protection[OPERANDS];
@@ -214,12 +243,19 @@ __declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width,
                 !VirtualProtect(layout[writable].operand, sizeof(stock),
                                 PAGE_EXECUTE_READWRITE, &protection[writable])) break;
         }
-        if (writable == OPERANDS) {
+        if (writable == OPERANDS && prepare_province_hud(wide_width)) {
             for (size_t i = 0; i < OPERANDS; ++i) {
-                int value = layout[i].stock + wide_width - width;
+                int value = layout[i].stock + layout[i].shift;
                 memcpy(layout[i].operand, &value, sizeof(value));
                 FlushInstructionCache(GetCurrentProcess(), layout[i].operand, sizeof(value));
             }
+            select_province_hud();
+            // These two caravan buttons are created during startup, before
+            // the province constructor attaches them to the navigation bar.
+            HudControlMove move_control = (HudControlMove)0x00450860;
+            int nav_shift = province_hud_shift(0, extra);
+            move_control((void *)0x006a8588, 335 + nav_shift, 3, FALSE);
+            move_control((void *)0x006a75c0, 360 + nav_shift, 3, FALSE);
             width = wide_width;
         }
         // Several operands share a page. Restore in reverse order.

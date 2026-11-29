@@ -22,8 +22,9 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
 ## Work in progress
 
 - **Wide Viewport.** The optional setting widens the province view and
-  moves the Space menu to the far right. The HUD can misalign in this
-  mode. Leave Wide Viewport off if you want the stock HUD layout.
+  adds a floating HUD for navigation, date, gold, and mana. The tiled
+  bottom bar spans the view and the Space menu opens at the far right.
+  Turn Wide Viewport off for the original HUD layout.
 
 ## Bugs fixed
 
