@@ -4,6 +4,10 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
 
 ## Improvements
 
+- **Continue after defeating the Spanish.** After Prophecy's closing movie,
+  choose **Continue** to return to Realm View and keep playing, or **Exit**
+  to see the original credits. You can save and reload after continuing.
+
 - **Hospital rebalance.** The medium hospital costs 72 stone and grants no birth-rate bonus.
   The large hospital retains its roughly 30% birth-rate bonus. Native
   engine checks passed. Gameplay verification was deferred.

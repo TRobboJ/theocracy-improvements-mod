@@ -41,6 +41,11 @@
   button clicks from 720p through 4K. A separate check verified the
   caravan button alignment and the stock 4:3 positions.
 
+- **Continue after defeating the Spanish.** After the closing movie,
+  Continue returns to the campaign and Exit opens the stock credits.
+  The harness verified calendar progression, native saving and reloading,
+  and the victory sequence after a staged one-unit battle.
+
 ## TODO
 
 ### Investigate the Proton `Lock failed: SURFACEBUSY` crash
@@ -59,12 +64,6 @@ checking that gameplay can open.
 Identify the affected spell and reproduce the reported issue. Compare
 the protection applied in combat with the spell's description and check
 how the effect is applied and removed before deciding what to change.
-
-### Allow continued play after defeating the Spanish
-
-Add an option to continue playing Prophecy after defeating the Spanish.
-Trace the victory flow and verify that a player who chooses to continue
-can return to Realm View, advance time, and save and reload the campaign.
 
 ### Add a campaign creator
 

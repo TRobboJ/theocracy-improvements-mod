@@ -284,6 +284,7 @@ typedef struct {
 #include "RealmWide.h"
 #include "ProphecyMap.h"
 #include "CoordinatedAttack.h"
+#include "ProphecyVictory.h"
 
 __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     WCHAR path[MAX_PATH];
@@ -294,6 +295,7 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     install_wide_realm();
     install_prophecy_overlay();
     install_coordinated_attack();
+    install_prophecy_victory();
 
     return GetPrivateProfileIntW(L"Options", L"SkipOpeningVideos", 0, path) == 1;
 }
