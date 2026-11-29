@@ -41,6 +41,11 @@ try {
     } else {
         & (Join-Path $modRoot 'New-ControlsBackground.ps1') -GameRoot $gameRoot
         & (Join-Path $modRoot 'Build-OptionsMod.ps1') -SourceExe $backup -OutputExe $temp
+        $keybinds = Join-Path $modRoot 'keybinds.cfg'
+        $defaults = Join-Path $modRoot 'keybinds.example.cfg'
+        if (!(Test-Path -LiteralPath $keybinds) -and (Test-Path -LiteralPath $defaults -PathType Leaf)) {
+            [IO.File]::Copy($defaults, $keybinds)
+        }
         (Get-FileHash -LiteralPath $temp).Hash | Set-Content -LiteralPath $marker -Encoding ascii
     }
     if ((Get-FileHash -LiteralPath $game).Hash -ne $current) {

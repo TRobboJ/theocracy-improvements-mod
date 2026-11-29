@@ -1145,6 +1145,10 @@ __declspec(dllexport) void __cdecl TheocracyZoomDraw(
         GamePoint *cached_camera = (GamePoint *)0x006a40b8;
         cached_camera->x = camera->x ^ 1;
         draw(province, surface, origin);
+        // The wide world reaches y=0. Repaint the floating HUD and its
+        // controls in their existing position after this terrain pass.
+        unsigned char *hud = (unsigned char *)viewport - 0x1103b + 0x11277;
+        ((GameMethod)0x0054eec0)(hud);
         return;
     }
     if (!viewport || !surface || surface->vtable != 0x005898e8 ||
@@ -1248,7 +1252,7 @@ static unsigned char *probe_province;
 static BOOL probe_skip_stock_present;
 static volatile BOOL frame_cursor_owned;
 static GamePoint probe_previous, probe_current;
-static LONGLONG probe_snapshot_time, probe_next_present;
+static LONGLONG probe_snapshot_time, probe_next_present, probe_render_budget;
 
 typedef struct {
     volatile unsigned char submitted;
@@ -1318,6 +1322,7 @@ __declspec(dllexport) void __cdecl TheocracyProbePresent(unsigned char *ui) {
     if (!active || probe_province != province || probe_ui != ui) {
         frame_cursor_owned = FALSE;
         probe_next_present = 0;
+        probe_render_budget = 0;
         probe_province = active ? province : NULL;
         probe_ui = active ? ui : NULL;
         if (active) probe_current = *(GamePoint *)(province + 0x40da7);
@@ -1357,7 +1362,7 @@ __declspec(dllexport) void __cdecl TheocracyProbeWait(unsigned microseconds) {
     LONGLONG deadline = now + microseconds * frequency.QuadPart / 1000000;
     LONGLONG interval = frequency.QuadPart / frame_rate;
     LONGLONG tick_interval = frequency.QuadPart / 12;
-    LONGLONG guard = frequency.QuadPart / (frame_rate == 144 ? 500 : 250);
+    LONGLONG minimum_guard = frequency.QuadPart / (frame_rate == 144 ? 500 : 250);
     void *root = *(void **)(probe_ui + 0x14);
     void *graphics = ((GetGraphics)0x00485c10)();
     if (!root || !graphics) {
@@ -1367,14 +1372,16 @@ __declspec(dllexport) void __cdecl TheocracyProbeWait(unsigned microseconds) {
         native_wait(microseconds);
         return;
     }
-    if (!probe_next_present || now - probe_next_present >= interval)
+    if (!probe_next_present)
         probe_next_present = now + interval;
+    else if (now > probe_next_present)
+        probe_next_present += (now - probe_next_present) / interval * interval;
     frame_cursor_owned = TRUE;
-    while (probe_next_present + guard < deadline) {
+    while (probe_next_present + max(minimum_guard, probe_render_budget) < deadline) {
         LONGLONG remaining = probe_next_present - probe_clock();
         if (remaining > 0) native_wait((unsigned)(remaining * 1000000 / frequency.QuadPart));
         now = probe_clock();
-        if (deadline - now < guard) break;
+        if (deadline - now < max(minimum_guard, probe_render_budget)) break;
         void *surface = ((GetSurface)0x005527b0)(graphics);
         if (!surface) {
             frame_cursor_owned = FALSE;
@@ -1409,8 +1416,14 @@ __declspec(dllexport) void __cdecl TheocracyProbeWait(unsigned microseconds) {
         *drawing_frame = previous_drawing_frame;
         probe_visible_province = province;
         ++probe_metrics->submitted;
+        LONGLONG finished = probe_clock();
+        LONGLONG cost = finished - now + frequency.QuadPart / 2000;
+        // Keep recent frame costs in the wait budget, with gradual decay
+        // so one expensive frame cannot permanently suppress rendering.
+        probe_render_budget = max(cost, probe_render_budget * 7 / 8);
         probe_next_present += interval;
-        if (probe_clock() - probe_next_present >= interval) break;
+        if (finished > probe_next_present)
+            probe_next_present += (finished - probe_next_present) / interval * interval;
     }
     LONGLONG remaining = deadline - probe_clock();
     if (remaining > 0) native_wait((unsigned)(remaining * 1000000 / frequency.QuadPart));

@@ -321,7 +321,7 @@ Install-CallRedirect 0x94454 0x94cf0 $provinceModeStub
 # Keep rendering building overlays on interpolated frames, while leaving
 # frame advancement and loop delays to the original province paint pass.
 foreach ($animation in @(
-    @{Site=0x6a7a4; Length=6; Stub=0xc98},
+    @{Site=0x6a7a4; Length=6; Stub=0xee0},
     @{Site=0x6a7ec; Length=6; Stub=0xcb8},
     @{Site=0x6a88f; Length=5; Stub=0xcd8}
 )) {
@@ -331,6 +331,10 @@ foreach ($animation in @(
     $code.AddRange([byte[]](0x00,0x0f,0x85))
     $code.AddRange([BitConverter]::GetBytes([int](0x6a8c2 - ($rva + $animation.Stub + 13))))
     $code.AddRange([byte[]]$stock[$animation.Site..($animation.Site + $animation.Length - 1)])
+    # The import address table, including its terminator, ends before 0xca4.
+    if ($animation.Stub -lt 0xca4 -or $animation.Stub + $code.Count + 5 -gt 0xf00) {
+        throw 'Animation stub overlaps reserved mod data.'
+    }
     Install-Hook $animation.Site $animation.Length $animation.Stub $code
 }
 # The tick-driven drag endpoint starts in viewport coordinates, just like

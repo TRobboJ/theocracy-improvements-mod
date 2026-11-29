@@ -29,7 +29,7 @@ try {
     foreach ($file in 'Install-OptionsMod.ps1', 'Build-OptionsMod.ps1', 'New-ControlsBackground.ps1', 'ProphecyMap.ini') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $mod
     }
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'keybinds.example.cfg') -Destination (Join-Path $mod 'keybinds.cfg')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'keybinds.example.cfg') -Destination $mod
     Copy-Item -LiteralPath $changelog -Destination $stage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -Destination $stage
     @"

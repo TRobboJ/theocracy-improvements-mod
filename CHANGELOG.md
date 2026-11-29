@@ -5,6 +5,10 @@
 - Added Gold, Jewels, Stone, and mission markers to the Prophecy Realm map. Province details are available on hover for owned provinces.
 - Extended Wide Viewport to Prophecy Realm View and restored the floating HUD in Province View.
 - Fixed a Wide Viewport regression in Bird's Eye View where the right edge flashed during Space-panel transitions.
+- Kept the floating HUD visible after wide Bird's Eye terrain redraws.
+- Improved high-FPS camera pacing when a frame misses its scheduled deadline.
+- Fixed a crash entering provinces that use a building animation hook.
+- The Nexus installer creates missing keybinds from defaults and preserves custom bindings on upgrade.
 
 ## 0.1.0
 
