@@ -32,6 +32,15 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
 
 ## Bugs fixed
 
+- **Grouped warriors walk back to their commander when ordered to attack.**
+  The group now advances from its current positions. Warriors engage
+  enemies within reach and stay linked to their commander.
+
+- **Widescreen Teamhandler flashes or opens against the left edge.** The
+  editor keeps the active display width and centers its controls and
+  artwork. The province Escape dialog and standard centered menus use
+  the widescreen canvas center.
+
 - **Governor takes workers from production to fill training slots.**
   Automatic training now recruits eligible free slaves and waits when
   the free pool is empty. Staffed production buildings keep their

@@ -283,6 +283,7 @@ typedef struct {
 } ProvinceSurface;
 #include "RealmWide.h"
 #include "ProphecyMap.h"
+#include "CoordinatedAttack.h"
 
 __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     WCHAR path[MAX_PATH];
@@ -292,6 +293,7 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     frame_rate = valid_frame_rate(GetPrivateProfileIntW(L"Options", L"FrameRate", 0, path));
     install_wide_realm();
     install_prophecy_overlay();
+    install_coordinated_attack();
 
     return GetPrivateProfileIntW(L"Options", L"SkipOpeningVideos", 0, path) == 1;
 }
@@ -1309,6 +1311,7 @@ static void present_with_cursor(void *engine, void *graphics) {
 static BOOL probe_active(unsigned char *province) {
     void *engine = *(void **)0x006c030c;
     return frame_rate && province && engine && *(void **)(province + 0x40daf) &&
+           *(void **)((unsigned char *)engine + 0x22) == *(void **)0x006b9e70 &&
            *(int *)(province + 0x40b17) == 0 && !shared->title_active && !has_modal(engine);
 }
 

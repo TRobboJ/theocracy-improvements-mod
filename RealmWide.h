@@ -247,7 +247,74 @@ static void __cdecl run_wide_realm(void) {
     run_native();
 }
 
+static void *__thiscall create_teamhandler_mode(void *mode, int width, int height,
+                                               int format, void *palette, void *root) {
+    typedef void *(__thiscall *ModeConstructor)(void *, int, int, int, void *, void *);
+    const unsigned char *engine = *(const void **)0x006c030c;
+    const int *active = NULL;
+    if (engine)
+        memcpy(&active, engine + 0x22, sizeof active);
+    /* Match the province surface so opening the editor does not reset the display. */
+    if (*(void **)0x006a42a8 && active && active[0] > width &&
+        active[0] <= PROVINCE_MAX_WIDTH && active[1] == height)
+        width = active[0];
+    return ((ModeConstructor)0x00471d60)(mode, width, height, format, palette, root);
+}
+
+static void move_control_horizontally(void *control, int left) {
+    const GameRect *bounds = (const void *)((unsigned char *)control + 0x28);
+    ((HudControlMove)0x00450860)(control, left, bounds->top, FALSE);
+}
+
+static int active_wide_menu_width(void *engine) {
+    const int *mode = NULL;
+    if (engine)
+        memcpy(&mode, (unsigned char *)engine + 0x22, sizeof mode);
+    return mode && mode[0] > PROVINCE_STOCK_WIDTH && mode[0] <= PROVINCE_MAX_WIDTH &&
+           mode[1] == PROVINCE_HEIGHT ? mode[0] : 0;
+}
+
+static void center_wide_dialog(void *dialog, int width) {
+    const GameRect *bounds = (const void *)((unsigned char *)dialog + 0x28);
+    if (bounds->width > 0 && bounds->width < width)
+        move_control_horizontally(dialog, (width - bounds->width) / 2);
+}
+
+static void __thiscall center_native_menu(void *dialog, void *parent) {
+    ((SetPointer)0x0054f1c0)(dialog, parent);
+    int width = active_wide_menu_width(*(void **)0x006c030c);
+    if (dialog && width)
+        center_wide_dialog(dialog, width);
+}
+
+static unsigned char __thiscall select_centered_teamhandler(void *engine, void *mode) {
+    typedef unsigned char (__thiscall *SelectMode)(void *, void *);
+    typedef void (__thiscall *LayoutControl)(void *, int, int, GameRect);
+    int width = *(const int *)mode;
+    void *root = *(void **)((unsigned char *)mode + 0x14);
+    if (root && width > PROVINCE_STOCK_WIDTH && width <= PROVINCE_MAX_WIDTH) {
+        move_control_horizontally(root, (width - PROVINCE_STOCK_WIDTH) / 2);
+        ((GameRect *)((unsigned char *)root + 0x28))->width = PROVINCE_STOCK_WIDTH;
+        ((LayoutControl)0x0054eff0)(root, 0, 0, (GameRect){0, 0, width, PROVINCE_HEIGHT});
+    }
+    return ((SelectMode)0x0054f7f0)(engine, mode);
+}
+
+static void __thiscall attach_province_escape_dialog(void *engine, void *dialog, int center) {
+    typedef void (__thiscall *AttachDialog)(void *, void *, int);
+    int width = active_wide_menu_width(engine);
+    if (dialog && width)
+        center_wide_dialog(dialog, width);
+    ((AttachDialog)0x00471fb0)(engine, dialog, center);
+}
+
 static void install_wide_realm(void) {
+    realm_redirect(0x005396d4, 0x00471d60, create_teamhandler_mode);
+    realm_redirect(0x00539ebe, 0x0054f7f0, select_centered_teamhandler);
+    realm_redirect(0x00539edd, 0x0054f7f0, select_centered_teamhandler);
+    realm_redirect(0x0044da73, 0x0054f1c0, center_native_menu);
+    realm_redirect(0x00479b6b, 0x0054f1c0, center_native_menu);
+    realm_redirect(0x004dd11c, 0x00471fb0, attach_province_escape_dialog);
     if (realm_redirect(0x0051fab5, 0x0051fdf0, create_wide_realm_map) &&
         realm_redirect(0x0051fa34, 0x0051c000, create_wide_realm_hud))
         realm_redirect(0x00494afc, 0x0051f9c0, run_wide_realm);
