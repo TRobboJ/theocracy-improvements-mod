@@ -4,6 +4,7 @@
 
 - Added Gold, Jewels, Stone, and mission markers to the Prophecy Realm map. Province details are available on hover for owned provinces.
 - Extended Wide Viewport to Prophecy Realm View and restored the floating HUD in Province View.
+- Fixed a Wide Viewport regression in Bird's Eye View where the right edge flashed during Space-panel transitions.
 
 ## 0.1.0
 

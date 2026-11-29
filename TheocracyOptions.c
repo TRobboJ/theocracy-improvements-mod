@@ -1138,6 +1138,15 @@ __declspec(dllexport) void __cdecl TheocracyZoomDraw(
         zoom_distance = 100;
         zoom_wheel_remainder = 0;
     }
+    if (mode == 1 && viewport && surface && surface->width > PROVINCE_STOCK_WIDTH) {
+        // Bird's Eye caches stationary terrain in an 800-pixel surface.
+        // Mark its cached camera stale so stock paints the live wide clip.
+        const GamePoint *camera = (const GamePoint *)(state + 0x40da7);
+        GamePoint *cached_camera = (GamePoint *)0x006a40b8;
+        cached_camera->x = camera->x ^ 1;
+        draw(province, surface, origin);
+        return;
+    }
     if (!viewport || !surface || surface->vtable != 0x005898e8 ||
         surface->format != 5 || !surface->pixels || mode != 0) {
         draw(province, surface, origin);
