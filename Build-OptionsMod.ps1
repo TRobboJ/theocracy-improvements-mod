@@ -442,6 +442,24 @@ Install-CallRedirect 0x90ba5 0x8f9b0 0x7a0
 Install-CallRedirect 0x8fb49 0x8f9b0 0x7a0
 Install-CallRedirect 0x8fd01 0x8f9b0 0x7a0
 
+$trainingOnlySite = 0x090cf0
+$trainingOnlyStub = 0x6e0
+if ([BitConverter]::ToString($stock, $trainingOnlySite, 6) -ne '81-EC-DC-00-00-00') {
+    throw 'Unexpected stock governor job handler entry.'
+}
+$code = [Collections.Generic.List[byte]]::new()
+# ECX supplies the receiver. A null unit and operation 2 select the mode probe.
+$code.AddRange([byte[]](0x9c,0x60,0x6a,2,0x6a,0,0x51,0xff,0x15))
+$code.AddRange($governorIat)
+# The thiscall entry has no stack arguments. A false result resumes stock.
+$code.AddRange([byte[]](0x83,0xc4,12,0x84,0xc0,0x74,3,0x61,0x9d,0xc3,0x61,0x9d))
+$code.AddRange([byte[]]$stock[$trainingOnlySite..($trainingOnlySite + 5)])
+if (@($patched[($raw + $trainingOnlyStub)..($raw + $trainingOnlyStub + $code.Count + 4)] |
+        Where-Object { $_ -ne 0 }).Count) {
+    throw 'Governor Training Only stub overlaps existing mod data.'
+}
+Install-Hook $trainingOnlySite 6 $trainingOnlyStub $code
+
 # Wide mode extends the world to y=0. Reverse the two child registrations
 # so the top HUD draws above the world while both retain native input.
 foreach ($child in @(

@@ -99,3 +99,7 @@ world. Then determine which starting units, resources, and province
 settings can be controlled through editable inputs. Reuse the mod's
 native menu integration for a separate **Generate Campaign** item once
 the Windows path is verified.
+
+### Governor Training Only
+
+The optional single-player mode limits the local governor to enabled barracks and school jobs. It checks for current and incoming trainees and uses the native assignment and training routines. The existing Regular path remains the default.

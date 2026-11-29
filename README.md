@@ -104,3 +104,7 @@ The separate Theocracy harness stages an isolated copy with
 `--package <path-to-build>`. See [PACKAGING.md](PACKAGING.md) for the
 distribution manifest and [NativeTrace.md](NativeTrace.md) for verified
 game addresses.
+
+### Governor mode
+
+In Game Settings, switch **Governor: Regular** to **Governor: Training Only** and select **OK**. Enable the governor in Province Info and enable training at the barracks or school. In single-player, Training Only sends eligible free slaves to those jobs and leaves economic assignments under your control. It waits when no eligible slaves are free. Switch back to **Governor: Regular** to resume automatic economic assignments. The selected mode is stored in the mod's `Options.ini`.

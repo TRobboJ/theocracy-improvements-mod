@@ -4,7 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <wchar.h>
-#include "GovernorTraining.h"
+
 #include "ProphecySaveGroups.h"
 
 __declspec(dllexport) void __cdecl TheocracyCompactSave(const char *path)
@@ -84,9 +84,9 @@ typedef GamePoint *(__cdecl *MeasureText)(GamePoint *, void *, const char *);
 
 enum {
     SKIP_VIDEOS = 1200, MOUSE_SLIDER, SWITCH_SETTINGS_PAGE,
-    RESET_BINDS, FRAME_RATE, WIDE_VIEWPORT, BINDING_ROW = 1300,
+    RESET_BINDS, FRAME_RATE, WIDE_VIEWPORT, GOVERNOR_TRAINING, BINDING_ROW = 1300,
     MOUSE_SLIDER_Y = 191, CD_TRACKS_Y = 228, SKIP_VIDEOS_Y = 262,
-    FRAME_RATE_Y = 322, WIDE_VIEWPORT_Y = 344,
+    FRAME_RATE_Y = 307, WIDE_VIEWPORT_Y = 326, GOVERNOR_TRAINING_Y = 345,
     PROVINCE_STOCK_WIDTH = 800, PROVINCE_HEIGHT = 600, PROVINCE_MAX_WIDTH = 2048
 };
 
@@ -144,6 +144,13 @@ static unsigned frame_rate, draft_frame_rate;
 static BOOL wide_viewport, draft_wide_viewport;
 static unsigned char frame_rate_button[0xe0] __attribute__((aligned(4)));
 static unsigned char wide_viewport_button[0xe0] __attribute__((aligned(4)));
+static unsigned char governor_training_button[0xe0] __attribute__((aligned(4)));
+static BOOL governor_training_only(void);
+#include "GovernorTraining.h"
+static BOOL draft_governor_training_only;
+static const char *governor_training_caption(BOOL enabled) {
+    return enabled ? "Governor: Training Only" : "Governor: Regular";
+}
 
 static const char *wide_viewport_caption(BOOL enabled) {
     return enabled ? "Wide Viewport: On" : "Wide Viewport: Off";
@@ -172,6 +179,12 @@ static BOOL get_mod_path(WCHAR *path, const WCHAR *name) {
 }
 
 #include "ProvinceHud.h"
+
+static BOOL governor_training_only(void) {
+    WCHAR path[MAX_PATH];
+    return get_mod_path(path, L"Options.ini") &&
+        GetPrivateProfileIntW(L"Options", L"GovernorTrainingOnly", 0, path) == 1;
+}
 
 static LONG read_percent(const WCHAR *path, const WCHAR *key) {
     UINT value = GetPrivateProfileIntW(L"Options", key, 100, path);
@@ -279,13 +292,14 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
 }
 
 static BOOL save_options(void) {
-    WCHAR path[MAX_PATH], values[128];
+    WCHAR path[MAX_PATH], values[160];
     if (!get_mod_path(path, L"Options.ini")) return FALSE;
     int next = wsprintfW(values, L"MouseSpeed=%ld", draft_mouse) + 1;
 
     next += wsprintfW(values + next, L"SkipOpeningVideos=%d", !!((ReadGem)0x00451f90)(skip_gem)) + 1;
     next += wsprintfW(values + next, L"FrameRate=%u", draft_frame_rate) + 1;
     next += wsprintfW(values + next, L"WideViewport=%d", !!draft_wide_viewport) + 1;
+    next += wsprintfW(values + next, L"GovernorTrainingOnly=%d", !!draft_governor_training_only) + 1;
     values[next] = 0;
     if (!WritePrivateProfileSectionW(L"Options", values, path)) return FALSE;
     shared->mouse_x_remainder = 0;
@@ -821,6 +835,7 @@ static void * __thiscall destroy_options(void *panel, unsigned flags) {
     ((GameMethod)0x005511a0)(reset_button);
     ((GameMethod)0x005511a0)(frame_rate_button);
     ((GameMethod)0x005511a0)(wide_viewport_button);
+    ((GameMethod)0x005511a0)(governor_training_button);
     ((GameMethod)0x005511a0)(page_button);
     ((GameMethod)0x00450a50)(mouse_slider);
     ((GameMethod)0x005511a0)(skip_gem);
@@ -857,6 +872,13 @@ static void __thiscall options_event(void *panel, const GameEvent *event) {
     if (!controls_page && command == FRAME_RATE) {
         draft_frame_rate = draft_frame_rate == 0 ? 30 : draft_frame_rate == 30 ? 60 : draft_frame_rate == 60 ? 144 : 0;
         ((SetPointer)0x00456c20)(frame_rate_button, frame_rate_caption(draft_frame_rate));
+        ((GameMethod)0x0054eec0)(panel);
+        return;
+    }
+    if (!controls_page && command == GOVERNOR_TRAINING) {
+        draft_governor_training_only = !draft_governor_training_only;
+        ((SetPointer)0x00456c20)(governor_training_button,
+            governor_training_caption(draft_governor_training_only));
         ((GameMethod)0x0054eec0)(panel);
         return;
     }
@@ -901,6 +923,7 @@ static void attach_options(void *panel) {
     draft_mouse = shared->mouse_percent;
     draft_frame_rate = frame_rate;
     draft_wide_viewport = wide_viewport;
+    draft_governor_training_only = governor_training_only();
     BOOL skip = get_mod_path(path, L"Options.ini") &&
         GetPrivateProfileIntW(L"Options", L"SkipOpeningVideos", 0, path) == 1;
     save_failed = FALSE;
@@ -951,6 +974,9 @@ static void attach_options(void *panel) {
     const GameRect wide_viewport_bounds = {39, WIDE_VIEWPORT_Y, 197, 19};
     register_button(panel, wide_viewport_button, &wide_viewport_bounds, font,
                     wide_viewport_caption(draft_wide_viewport), WIDE_VIEWPORT);
+    const GameRect governor_bounds = {39, GOVERNOR_TRAINING_Y, 197, 19};
+    register_button(panel, governor_training_button, &governor_bounds, font,
+                    governor_training_caption(draft_governor_training_only), GOVERNOR_TRAINING);
     const GameRect reset_bounds = {42, -800, 158, 22};
     register_button(panel, reset_button, &reset_bounds, font, "Revert to Default", RESET_BINDS);
     for (size_t i = 0; i < binding_count; ++i) {
