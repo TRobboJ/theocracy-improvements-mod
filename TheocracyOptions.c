@@ -181,11 +181,7 @@ static LONG read_percent(const WCHAR *path, const WCHAR *key) {
 typedef void *(__thiscall *ProvinceModeCtor)(void *, int, int, int);
 typedef void (__thiscall *HudControlMove)(void *, int, int, BOOL);
 
-__declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width, int height,
-                                                        int format) {
-    WCHAR path[MAX_PATH];
-    wide_viewport = get_mod_path(path, L"Options.ini") &&
-        GetPrivateProfileIntW(L"Options", L"WideViewport", 0, path) == 1;
+static int viewport_width_for_display(int width, int height) {
     int screen_height = GetSystemMetrics(SM_CYSCREEN);
     int screen_width = GetSystemMetrics(SM_CXSCREEN);
     // The graphics wrapper may already have switched the current display mode.
@@ -194,8 +190,16 @@ __declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width,
         screen_width = desktop_mode.dmPelsWidth;
         screen_height = desktop_mode.dmPelsHeight;
     }
-    int wide_width = screen_height > 0 ? MulDiv(screen_width, height, screen_height) : width;
-    wide_width = (wide_width + 3) & ~3;
+    int wide_width = screen_height > 0 ? (MulDiv(screen_width, height, screen_height) + 3) & ~3 : width;
+    return wide_width > width && wide_width <= PROVINCE_MAX_WIDTH ? wide_width : width;
+}
+
+__declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width, int height,
+                                                        int format) {
+    WCHAR path[MAX_PATH];
+    wide_viewport = get_mod_path(path, L"Options.ini") &&
+        GetPrivateProfileIntW(L"Options", L"WideViewport", 0, path) == 1;
+    int wide_width = viewport_width_for_display(width, height);
     if (wide_viewport && width == PROVINCE_STOCK_WIDTH && height == PROVINCE_HEIGHT &&
         wide_width > width && wide_width <= PROVINCE_MAX_WIDTH) {
         int extra = wide_width - width;
@@ -268,12 +272,26 @@ __declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width,
     return ((ProvinceModeCtor)0x00494cf0)(mode, width, height, format);
 }
 
+typedef struct {
+    DWORD vtable;
+    LONG width, height;
+    unsigned short *pixels;
+    DWORD format;
+    LONG pitch;
+    DWORD auxiliary;
+    LONG auxiliary_pitch;
+} ProvinceSurface;
+#include "RealmWide.h"
+#include "ProphecyMap.h"
+
 __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     WCHAR path[MAX_PATH];
     if (!get_mod_path(path, L"Options.ini")) return 0;
     shared->mouse_percent = read_percent(path, L"MouseSpeed");
     read_bindings();
     frame_rate = valid_frame_rate(GetPrivateProfileIntW(L"Options", L"FrameRate", 0, path));
+    install_wide_realm();
+    install_prophecy_overlay();
 
     return GetPrivateProfileIntW(L"Options", L"SkipOpeningVideos", 0, path) == 1;
 }
@@ -1018,15 +1036,6 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
 
 
 /* Province zoom uses the stock software surface and leaves the HUD draw at 1:1. */
-typedef struct {
-    DWORD vtable;
-    LONG width, height;
-    unsigned short *pixels;
-    DWORD format;
-    LONG pitch;
-    DWORD auxiliary;
-    LONG auxiliary_pitch;
-} ProvinceSurface;
 typedef void (__thiscall *WorldDraw)(void *, ProvinceSurface *, const GamePoint *);
 typedef GamePoint *(__thiscall *LocalPoint)(void *, GamePoint *);
 

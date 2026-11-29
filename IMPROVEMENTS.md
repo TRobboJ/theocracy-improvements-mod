@@ -23,6 +23,7 @@
 - Added camera focus when a control-group number is pressed twice.
 - Added capped mouse-wheel zoom for terrain and units while keeping the HUD fixed.
 - Added **Original**, **30 FPS**, **60 FPS**, and **144 FPS** options.
+  Stationary software cursor visibility passed at 30, 60, and 144 FPS.
   The harness checked a busy barracks at Original and 60 FPS. The tested
   animation phase, simulation cadence, and recruit completion stayed in step.
 - **Governor training poaching.** The automatic fix keeps staffed
@@ -32,23 +33,15 @@
   continued farm and quarry production. Ordinary economic reassignment
   matched stock when there was no automatic training demand.
 
-## In progress
-
-- **Wide Viewport.** The optional province view uses a floating top
-  HUD and a tiled bottom bar. The Space menu anchors to the right edge.
-  Broader edge-scrolling and selection coverage remains open.
-- **Higher-FPS coverage.** Check cursor presentation and 144 FPS behavior.
-  Extend building animation coverage where a mod change or regression calls
-  for it.
+- **Wide Viewport.** Prophecy Realm View now fills the wider canvas
+  with an extended stone frame and repositions the HUD while preserving
+  the parchment at its original proportions. Province View uses a floating
+  top HUD and a tiled bottom bar. Its Space menu anchors to the right edge.
+  The harness checked HUD layout, menu placement, and representative
+  button clicks from 720p through 4K. A separate check verified the
+  caravan button alignment and the stock 4:3 positions.
 
 ## TODO
-
-### Investigate recovery of already-overflowed saves
-
-The prevention hook handles intact saves. Once a province count wraps,
-its value no longer describes the full run. Investigate whether a
-damaged save can be recovered from an independent record boundary.
-Verify any recovery on a copy through the native loader.
 
 ### Investigate the Proton `Lock failed: SURFACEBUSY` crash
 
@@ -60,21 +53,6 @@ compare with the mod. Trace which DirectDraw surface lock fails and
 whether a previous lock or pending graphics operation still owns the
 surface. Verify any fix by repeating startup through the main menu and
 checking that gameplay can open.
-
-### Investigate Regular governor labor assignment
-
-Players report that the governor can assign roughly twice as many
-farmers to meat production as needed, leave farms with workers but no
-slave and zero output, and pull slaves from active quarries or farms for
-training when the pool of free slaves runs out. In one lumberyard
-example, seven lumberjacks and one slave produced nine wood before the
-governor was enabled. It then moved two lumberjacks to each of two
-unstaffed yards that produced nothing, leaving only three lumberjacks
-with the slave at the productive yard.
-
-Reproduce these specific cases in disposable provinces and trace the
-Regular governor's worker assignment decisions. Check how it accounts
-for slave requirements and production losses before moving workers.
 
 ### Investigate the Spirit school's protective spell
 

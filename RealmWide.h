@@ -1,0 +1,256 @@
+#ifndef THEOCRACY_REALM_WIDE_H
+#define THEOCRACY_REALM_WIDE_H
+
+enum { REALM_MAP_HEIGHT = 546, REALM_CLOCK_X = 256, REALM_RIGHT_X = 513 };
+static int realm_wide_width;
+static unsigned char realm_top_art[0x48] __attribute__((aligned(4)));
+static unsigned char realm_bottom_art[0x48] __attribute__((aligned(4)));
+static char realm_art_paths[2][80];
+static unsigned short *realm_gutters;
+static int realm_art_width;
+
+static BOOL realm_stock_prophecy(void) {
+    const unsigned char *session = *(const void **)0x00610664;
+    const unsigned *scenario = session ? *(const unsigned **)(session + 0x45) : NULL;
+    return scenario && *scenario == 0x00586578;
+}
+
+static BOOL realm_patch(void *address, const void *data, size_t size) {
+    DWORD protection, unused;
+    if (!VirtualProtect(address, size, PAGE_EXECUTE_READWRITE, &protection))
+        return FALSE;
+    memcpy(address, data, size);
+    FlushInstructionCache(GetCurrentProcess(), address, size);
+    VirtualProtect(address, size, protection, &unused);
+    return TRUE;
+}
+
+static BOOL realm_redirect(unsigned address, unsigned stock, const void *target) {
+    int *operand = (void *)(address + 1);
+    if (*(const unsigned char *)address != 0xe8 || address + 5 + *operand != stock)
+        return FALSE;
+    int displacement = (unsigned)target - address - 5;
+    return realm_patch(operand, &displacement, sizeof(displacement));
+}
+
+static unsigned char *read_realm_art(const WCHAR *name, unsigned width, unsigned height) {
+    WCHAR path[MAX_PATH];
+    if (!get_mod_path(path, name))
+        return NULL;
+    FILE *file = _wfopen(path, L"rb");
+    if (!file)
+        return NULL;
+    size_t size = HUD_RAW_HEADER_SIZE + width * height;
+    unsigned char *data = malloc(size);
+    BOOL valid = data && fread(data, 1, size, file) == size && fgetc(file) == EOF &&
+        !memcmp(data, "mhwanh\0\4", 8) &&
+        (unsigned)(data[8] * 256 + data[9]) == width &&
+        (unsigned)(data[10] * 256 + data[11]) == height;
+    fclose(file);
+    if (!valid) {
+        free(data);
+        return NULL;
+    }
+    return data;
+}
+
+static BOOL generate_realm_bar(int width, BOOL top) {
+    unsigned stock_width = top ? 800 : 804, height = top ? 30 : 24;
+    const WCHAR *source = top ? L"..\\data\\realm\\ff.raw" : L"..\\data\\panel\\fopanel3.raw";
+    WCHAR file_name[32], destination[MAX_PATH];
+    char *native_path = realm_art_paths[top ? 0 : 1];
+    wsprintfW(file_name, top ? L"RealmTop-%d.raw" : L"RealmBottom-%d.raw", width);
+    if (!get_mod_path(destination, file_name))
+        return FALSE;
+    snprintf(native_path, sizeof realm_art_paths[0], top ?
+        "Theocracy Improvements Mod/RealmTop-%d.raw" : "Theocracy Improvements Mod/RealmBottom-%d.raw", width);
+    unsigned extra = width - PROVINCE_STOCK_WIDTH;
+    unsigned output_width = stock_width + extra;
+    unsigned char *input = read_realm_art(source, stock_width, height);
+    unsigned char *output = malloc(HUD_RAW_HEADER_SIZE + output_width * height);
+    BOOL success = FALSE;
+    if (input && output) {
+        memcpy(output, input, HUD_RAW_HEADER_SIZE);
+        output[8] = output_width >> 8;
+        output[9] = output_width & 255;
+        for (unsigned y = 0; y < height; ++y) {
+            const unsigned char *in = input + HUD_RAW_HEADER_SIZE + y * stock_width;
+            unsigned char *out = output + HUD_RAW_HEADER_SIZE + y * output_width;
+            if (top) {
+                unsigned half = extra / 2;
+                memcpy(out, in, REALM_CLOCK_X);
+                for (unsigned x = 0; x < half; ++x)
+                    out[REALM_CLOCK_X + x] = in[310 + x % 72];
+                memcpy(out + REALM_CLOCK_X + half, in + REALM_CLOCK_X, REALM_RIGHT_X - REALM_CLOCK_X);
+                for (unsigned x = half; x < extra; ++x)
+                    out[REALM_RIGHT_X + x] = in[310 + (x - half) % 72];
+                memcpy(out + REALM_RIGHT_X + extra, in + REALM_RIGHT_X, stock_width - REALM_RIGHT_X);
+            } else {
+                memcpy(out, in, 360);
+                const unsigned span = 80 + extra, traversals = 2 * (extra / 158) + 1;
+                for (unsigned x = 0; x < span; ++x) {
+                    unsigned reflected = (x * 79 * traversals / (span - 1)) % 158;
+                    out[360 + x] = in[360 + min(reflected, 158 - reflected)];
+                }
+                memcpy(out + 440 + extra, in + 440, stock_width - 440);
+            }
+        }
+        FILE *file = _wfopen(destination, L"wb");
+        if (file) {
+            size_t size = HUD_RAW_HEADER_SIZE + output_width * height;
+            size_t written = fwrite(output, 1, size, file);
+            success = fclose(file) == 0 && written == size;
+        }
+    }
+    free(input);
+    free(output);
+    if (success)
+        ((LoadGameArt)0x00546cf0)(top ? realm_top_art : realm_bottom_art, native_path, 1);
+    return success;
+}
+
+static BOOL prepare_realm_wide(int width) {
+    if (realm_art_width)
+        return realm_art_width == width;
+    const int half = (width - PROVINCE_STOCK_WIDTH) / 2;
+    unsigned char *map = read_realm_art(L"..\\data\\campaign\\realm\\terkep.raw",
+                                       PROVINCE_STOCK_WIDTH, REALM_MAP_HEIGHT);
+    unsigned short *gutters = malloc(2 * half * REALM_MAP_HEIGHT * sizeof(*gutters));
+    if (!map || !gutters || !generate_realm_bar(width, TRUE) || !generate_realm_bar(width, FALSE)) {
+        free(map);
+        free(gutters);
+        return FALSE;
+    }
+    for (int y = 0; y < REALM_MAP_HEIGHT; ++y) {
+        const unsigned char *row = map + HUD_RAW_HEADER_SIZE + y * PROVINCE_STOCK_WIDTH;
+        for (int x = 0; x < half; ++x) {
+            // Reflect only the original stone margins, preserving the map artwork.
+            int left = (half - x) % 144, right = (x + 1) % 144;
+            const unsigned char *a = map + 32 + 3 * row[min(left, 144 - left)];
+            const unsigned char *b = map + 32 + 3 * row[799 - min(right, 144 - right)];
+            gutters[y * 2 * half + x] = (a[0] >> 3) << 11 | (a[1] >> 2) << 5 | a[2] >> 3;
+            gutters[y * 2 * half + half + x] = (b[0] >> 3) << 11 | (b[1] >> 2) << 5 | b[2] >> 3;
+        }
+    }
+    free(map);
+    realm_gutters = gutters;
+    realm_art_width = width;
+    return TRUE;
+}
+
+static void draw_realm_gutters(ProvinceSurface *surface, const GamePoint *origin,
+                               const GameRect *clip) {
+    if (!realm_wide_width || surface->width != realm_wide_width || surface->height < 576 ||
+        (surface->format != 4 && surface->format != 5) || !surface->pixels ||
+        surface->pitch / 2 < surface->width)
+        return;
+    int half = (realm_wide_width - PROVINCE_STOCK_WIDTH) / 2;
+    int first_y = max(0, max(origin->y, clip->top));
+    int last_y = min(surface->height, min(origin->y + REALM_MAP_HEIGHT, clip->top + clip->height));
+    for (int y = first_y; y < last_y; ++y) {
+        unsigned short *out = (void *)((unsigned char *)surface->pixels + y * surface->pitch);
+        const unsigned short *in = realm_gutters + (y - origin->y) * half * 2;
+        unsigned short *right = out + half + PROVINCE_STOCK_WIDTH;
+        if (surface->format == 5) {
+            memcpy(out, in, half * sizeof(*in));
+            memcpy(right, in + half, half * sizeof(*in));
+        } else {
+            for (int x = 0; x < half; ++x) {
+                out[x] = ((in[x] & 0xffc0) >> 1) | (in[x] & 31);
+                right[x] = ((in[x + half] & 0xffc0) >> 1) | (in[x + half] & 31);
+            }
+        }
+    }
+}
+
+static void *__thiscall create_wide_realm_map(void *map, GameRect rect) {
+    typedef void *(__thiscall *MapConstructor)(void *, GameRect);
+    if (realm_wide_width) {
+        rect.left += (realm_wide_width - PROVINCE_STOCK_WIDTH) / 2;
+        rect.width = PROVINCE_STOCK_WIDTH;
+    }
+    return ((MapConstructor)0x0051fdf0)(map, rect);
+}
+
+static void *__thiscall create_wide_realm_hud(void *hud, const GameRect *rect) {
+    typedef void *(__thiscall *HudConstructor)(void *, const GameRect *);
+    void *result = ((HudConstructor)0x0051c000)(hud, rect);
+    if (!realm_wide_width)
+        return result;
+    unsigned char *panel = hud;
+    int extra = realm_wide_width - PROVINCE_STOCK_WIDTH;
+    *(void **)(panel + 0x69) = realm_top_art;
+    ((GameRect *)(panel + 0x28))->width = realm_wide_width;
+    MoveControl move = (MoveControl)0x00450860;
+    unsigned char *realm = *(void **)0x006115e8;
+    move(realm + 0x60c, REALM_CLOCK_X + extra / 2, 0, FALSE);
+    static const unsigned right_controls[] = {0x7a, 0x150, 0x226, 0x2fc, 0x3d2, 0x4a8};
+    for (unsigned i = 0; i < sizeof right_controls / sizeof right_controls[0]; ++i) {
+        void *control = panel + right_controls[i];
+        const GameRect *bounds = (const void *)((unsigned char *)control + 0x28);
+        move(control, bounds->left + extra, bounds->top, FALSE);
+    }
+    return result;
+}
+
+static void __cdecl run_wide_realm(void) {
+    typedef void *(__thiscall *ModeConstructor)(void *, int, int, int, void *, void *);
+    typedef unsigned char (__thiscall *SelectMode)(void *, void *);
+    void (__cdecl *run_native)(void) = (void *)0x0051f9c0;
+    void **realm_mode = (void **)0x00612d84;
+    void *stock = *realm_mode;
+    void *graphics = *(void **)0x006c030c;
+    unsigned char *realm = *(void **)0x006115e8;
+    int *right_corner_x = (void *)0x005204ab;
+    const int stock_right = 768;
+    WCHAR path[MAX_PATH];
+    int width = viewport_width_for_display(PROVINCE_STOCK_WIDTH, PROVINCE_HEIGHT);
+    if (!stock || !graphics || !realm || !realm_stock_prophecy() ||
+        width == PROVINCE_STOCK_WIDTH || *right_corner_x != stock_right ||
+        !get_mod_path(path, L"Options.ini") ||
+        !GetPrivateProfileIntW(L"Options", L"WideViewport", 0, path) ||
+        !prepare_realm_wide(width)) {
+        run_native();
+        return;
+    }
+
+    unsigned char mode[0x28] __attribute__((aligned(4)));
+    SelectMode select = (SelectMode)0x0054f7f0;
+    int format = *(const int *)((const unsigned char *)stock + 8);
+    ((ModeConstructor)0x00471d60)(mode, width, PROVINCE_HEIGHT, format, NULL, NULL);
+    ((SetPointer)0x0054f320)(mode, (void *)0x006166b0);
+    ((SetPointer)0x0054f360)(mode, (void *)0x006bdba0);
+    if (select(graphics, mode)) {
+        unsigned char *status = realm + 4;
+        void *status_art = *(void **)(status + 0x69);
+        GameRect *status_rect = (void *)(status + 0x28);
+        LONG status_width = status_rect->width;
+        int right = width - 32;
+        if (realm_patch(right_corner_x, &right, sizeof right)) {
+            *realm_mode = mode;
+            realm_wide_width = width;
+            *(void **)(status + 0x69) = realm_bottom_art;
+            status_rect->width += width - PROVINCE_STOCK_WIDTH;
+            run_native();
+            *(void **)(status + 0x69) = status_art;
+            status_rect->width = status_width;
+            realm_wide_width = 0;
+            *realm_mode = stock;
+            realm_patch(right_corner_x, &stock_right, sizeof stock_right);
+            select(graphics, stock);
+            ((GameMethod)0x0054f300)(mode);
+            return;
+        }
+    }
+    select(graphics, stock);
+    ((GameMethod)0x0054f300)(mode);
+    run_native();
+}
+
+static void install_wide_realm(void) {
+    if (realm_redirect(0x0051fab5, 0x0051fdf0, create_wide_realm_map) &&
+        realm_redirect(0x0051fa34, 0x0051c000, create_wide_realm_hud))
+        realm_redirect(0x00494afc, 0x0051f9c0, run_wide_realm);
+}
+
+#endif
