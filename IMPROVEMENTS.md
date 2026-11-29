@@ -43,10 +43,47 @@
 
 - **Continue after defeating the Spanish.** After the closing movie,
   Continue returns to the campaign and Exit opens the stock credits.
-  The harness verified calendar progression, native saving and reloading,
-  and the victory sequence after a staged one-unit battle.
+  The harness verified the clock, a native save and reload, and the
+  transition from a staged one-unit battle to the victory sequence.
 
 ## TODO
+
+### Add diminishing returns to stacked spells
+
+Spells are reported to stack at full strength. The Spirit school's
+protective spell is one example. Verify stacking across all spells,
+then apply diminishing returns to overlapping instances of the same
+effect. As a starting point, the first application contributes 100%
+of its normal effect and the second contributes 30%, with smaller
+contributions for further stacks. Confirm that bonuses recalculate
+correctly as individual applications expire or are removed.
+
+### Add a campaign creator
+
+The main Prophecy campaign appears to load a prebuilt world through
+the game's save-loading code. Trace what the title-screen entry loads,
+how it resolves province and mission references, and which checks the
+loader applies. Those findings could guide a campaign editor that
+opens and edits a copy of the starting world and exports a playable
+campaign.
+
+Make the Realm View resource and mission overlay reusable across stock,
+generated, and edited campaigns. Read resource sources and mission
+assignments from the loaded campaign, keyed by its native province IDs,
+and rebuild the markers when a campaign starts or a save loads. Keep
+using verified live state for depletion and mission visibility. Test
+with a campaign that moves a resource deposit and reassigns a mission.
+Confirm that the markers follow both changes after saving and reloading.
+
+Use the [Linux starting-world research](https://github.com/agbogos/theocracy-rev/blob/main/docs/subsystems/starting-world.md)
+and [Windows function map](https://github.com/TRobboJ/theocracy-test-harness/tree/main/reconstruction/function-maps)
+to identify and test the separate native generator path. First generate
+a world in an isolated harness copy, verify it opens and advances, and
+save and reload it without overwriting the shipped Prophecy starting
+world. Then determine which starting units, resources, and province
+settings can be controlled through editable inputs. Reuse the mod's
+native menu integration for a separate **Generate Campaign** item once
+the Windows path is verified.
 
 ### Investigate the Proton `Lock failed: SURFACEBUSY` crash
 
@@ -58,21 +95,3 @@ compare with the mod. Trace which DirectDraw surface lock fails and
 whether a previous lock or pending graphics operation still owns the
 surface. Verify any fix by repeating startup through the main menu and
 checking that gameplay can open.
-
-### Investigate the Spirit school's protective spell
-
-Identify the affected spell and reproduce the reported issue. Compare
-the protection applied in combat with the spell's description and check
-how the effect is applied and removed before deciding what to change.
-
-### Add a campaign creator
-
-Use the [Linux starting-world research](https://github.com/agbogos/theocracy-rev/blob/main/docs/subsystems/starting-world.md)
-and [Windows function map](https://github.com/TRobboJ/theocracy-test-harness/tree/main/reconstruction/function-maps)
-to identify and test the separate native generator path. First generate
-a world in an isolated harness copy, verify it opens and advances, and
-save and reload it without overwriting the shipped Prophecy starting
-world. Then determine which starting units, resources, and province
-settings can be controlled through editable inputs. Reuse the mod's
-native menu integration for a separate **Generate Campaign** item once
-the Windows path is verified.

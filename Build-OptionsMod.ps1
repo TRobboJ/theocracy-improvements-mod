@@ -257,7 +257,8 @@ foreach ($index in 0,1) {
     $code.CopyTo($patched, ($raw + $entry.Offset))
 }
 Install-CallRedirect 0xfa687 0xd5240 0xb00
-foreach ($site in 0xfa772,0xfa7a7,0xfa851,0xfa881,0xfa8ad) {
+# Route hover/cursor updates through the same viewport transform as clicks.
+foreach ($site in 0xfa573,0xfa772,0xfa7a7,0xfa851,0xfa881,0xfa8ad,0xfa94c) {
     Install-CallRedirect $site 0x14f160 0xb40
 }
 $code = [Collections.Generic.List[byte]]::new()

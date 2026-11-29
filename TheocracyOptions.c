@@ -84,9 +84,9 @@ typedef GamePoint *(__cdecl *MeasureText)(GamePoint *, void *, const char *);
 
 enum {
     SKIP_VIDEOS = 1200, MOUSE_SLIDER, SWITCH_SETTINGS_PAGE,
-    RESET_BINDS, FRAME_RATE, WIDE_VIEWPORT, BINDING_ROW = 1300,
+    RESET_BINDS, FRAME_RATE, WIDE_VIEWPORT, PROPHECY_OVERLAY, BINDING_ROW = 1300,
     MOUSE_SLIDER_Y = 191, CD_TRACKS_Y = 228, SKIP_VIDEOS_Y = 262,
-    FRAME_RATE_Y = 322, WIDE_VIEWPORT_Y = 344,
+    FRAME_RATE_Y = 309, WIDE_VIEWPORT_Y = 328, PROPHECY_OVERLAY_Y = 347,
     PROVINCE_STOCK_WIDTH = 800, PROVINCE_HEIGHT = 600, PROVINCE_MAX_WIDTH = 2048
 };
 
@@ -142,6 +142,12 @@ static void *panel_vtable[6];
 static LONG draft_mouse;
 static unsigned frame_rate, draft_frame_rate;
 static BOOL wide_viewport, draft_wide_viewport;
+static BOOL prophecy_overlay_enabled, draft_prophecy_overlay;
+static unsigned char prophecy_overlay_button[0xe0] __attribute__((aligned(4)));
+
+static const char *prophecy_overlay_caption(BOOL enabled) {
+    return enabled ? "Prophecy Overlay: On" : "Prophecy Overlay: Off";
+}
 static unsigned char frame_rate_button[0xe0] __attribute__((aligned(4)));
 static unsigned char wide_viewport_button[0xe0] __attribute__((aligned(4)));
 
@@ -292,6 +298,7 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     shared->mouse_percent = read_percent(path, L"MouseSpeed");
     read_bindings();
     frame_rate = valid_frame_rate(GetPrivateProfileIntW(L"Options", L"FrameRate", 0, path));
+    prophecy_overlay_enabled = GetPrivateProfileIntW(L"Options", L"ProphecyOverlay", 0, path) == 1;
     install_wide_realm();
     install_prophecy_overlay();
     install_coordinated_attack();
@@ -308,6 +315,7 @@ static BOOL save_options(void) {
     next += wsprintfW(values + next, L"SkipOpeningVideos=%d", !!((ReadGem)0x00451f90)(skip_gem)) + 1;
     next += wsprintfW(values + next, L"FrameRate=%u", draft_frame_rate) + 1;
     next += wsprintfW(values + next, L"WideViewport=%d", !!draft_wide_viewport) + 1;
+    next += wsprintfW(values + next, L"ProphecyOverlay=%d", !!draft_prophecy_overlay) + 1;
     values[next] = 0;
     if (!WritePrivateProfileSectionW(L"Options", values, path)) return FALSE;
     shared->mouse_x_remainder = 0;
@@ -315,6 +323,15 @@ static BOOL save_options(void) {
     shared->mouse_percent = draft_mouse;
     frame_rate = draft_frame_rate;
     wide_viewport = draft_wide_viewport;
+    if (prophecy_overlay_enabled != draft_prophecy_overlay) {
+        prophecy_overlay_enabled = draft_prophecy_overlay;
+        unsigned char *mode = *(void **)0x00612d84;
+        const unsigned char *engine = *(void **)0x006c030c;
+        if (mode && engine && *(void *const *)(engine + 0x22) == mode) {
+            void *root = *(void **)(mode + 0x14);
+            if (root) ((GameMethod)0x0054eec0)(root);
+        }
+    }
 
     return TRUE;
 }
@@ -843,6 +860,7 @@ static void * __thiscall destroy_options(void *panel, unsigned flags) {
     ((GameMethod)0x005511a0)(reset_button);
     ((GameMethod)0x005511a0)(frame_rate_button);
     ((GameMethod)0x005511a0)(wide_viewport_button);
+    ((GameMethod)0x005511a0)(prophecy_overlay_button);
     ((GameMethod)0x005511a0)(page_button);
     ((GameMethod)0x00450a50)(mouse_slider);
     ((GameMethod)0x005511a0)(skip_gem);
@@ -888,6 +906,12 @@ static void __thiscall options_event(void *panel, const GameEvent *event) {
         ((GameMethod)0x0054eec0)(panel);
         return;
     }
+    if (!controls_page && command == PROPHECY_OVERLAY) {
+        draft_prophecy_overlay = !draft_prophecy_overlay;
+        ((SetPointer)0x00456c20)(prophecy_overlay_button, prophecy_overlay_caption(draft_prophecy_overlay));
+        ((GameMethod)0x0054eec0)(panel);
+        return;
+    }
     if (controls_page && command == RESET_BINDS) {
         for (size_t i = 0; i < binding_count; ++i) bindings[i].draft_code = bindings[i].default_code;
         bindings_dirty = TRUE;
@@ -923,6 +947,7 @@ static void attach_options(void *panel) {
     draft_mouse = shared->mouse_percent;
     draft_frame_rate = frame_rate;
     draft_wide_viewport = wide_viewport;
+    draft_prophecy_overlay = prophecy_overlay_enabled;
     BOOL skip = get_mod_path(path, L"Options.ini") &&
         GetPrivateProfileIntW(L"Options", L"SkipOpeningVideos", 0, path) == 1;
     save_failed = FALSE;
@@ -973,6 +998,9 @@ static void attach_options(void *panel) {
     const GameRect wide_viewport_bounds = {39, WIDE_VIEWPORT_Y, 197, 19};
     register_button(panel, wide_viewport_button, &wide_viewport_bounds, font,
                     wide_viewport_caption(draft_wide_viewport), WIDE_VIEWPORT);
+    const GameRect prophecy_overlay_bounds = {39, PROPHECY_OVERLAY_Y, 197, 19};
+    register_button(panel, prophecy_overlay_button, &prophecy_overlay_bounds, font,
+                    prophecy_overlay_caption(draft_prophecy_overlay), PROPHECY_OVERLAY);
     const GameRect reset_bounds = {42, -800, 158, 22};
     register_button(panel, reset_button, &reset_bounds, font, "Revert to Default", RESET_BINDS);
     for (size_t i = 0; i < binding_count; ++i) {

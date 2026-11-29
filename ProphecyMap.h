@@ -20,7 +20,7 @@ enum {
     PROPHECY_STONE_WIDTH = 346, PROPHECY_STONE_HEIGHT = 313,
 };
 static const struct { const char *label; unsigned bitmap; } prophecy_icons[] = {
-    {"Stone", 0x006b5d92}, {"Gold", 0x006b5dd8}, {"Jewels", 0x006b5e64},
+    {"Stone", 0x006b5d92}, {"Gold", 0x006b5dd8}, {"Jewels", 0x006b5e1e},
     {"Mission", 0},
 };
 static unsigned char prophecy_stone[800 + PROPHECY_STONE_WIDTH * PROPHECY_STONE_HEIGHT];
@@ -242,7 +242,7 @@ static void __thiscall draw_prophecy_resources(void *panel, void *surface,
     if (realm_wide_width)
         draw_realm_gutters(surface, origin, native_clip);
     ((RealmDraw)0x00520300)(panel, surface, origin, native_clip);
-    if (!prophecy_overlay_data_ready)
+    if (!prophecy_overlay_enabled || !prophecy_overlay_data_ready)
         return;
     const unsigned char *session = *(void **)0x00610664;
     const unsigned char *realm = *(void **)0x006115e8;
