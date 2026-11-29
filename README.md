@@ -27,6 +27,12 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
 
 ## Bugs fixed
 
+- **Governor takes workers from production to fill training slots.**
+  Automatic training now recruits eligible free slaves and waits when
+  the free pool is empty. Staffed production buildings keep their
+  workers while the governor fills training requests. The governor
+  continues managing ordinary economic assignments.
+
 - **Load Error 768 after repeated Prophecy saves.** The mod
   prevents the confirmed province list count overflow by removing
   verified duplicate groups after a successful save. A Windows harness

@@ -25,6 +25,12 @@
 - Added **Original**, **30 FPS**, **60 FPS**, and **144 FPS** options.
   The harness checked a busy barracks at Original and 60 FPS. The tested
   animation phase, simulation cadence, and recruit completion stayed in step.
+- **Governor training poaching.** The automatic fix keeps staffed
+  production sites intact while an enabled training job is waiting for
+  recruits. A disposable Prophecy test confirmed farmer and soldier
+  graduation with free slaves, unchanged assignments without them, and
+  continued farm and quarry production. Ordinary economic reassignment
+  matched stock when there was no automatic training demand.
 
 ## In progress
 
@@ -55,7 +61,7 @@ whether a previous lock or pending graphics operation still owns the
 surface. Verify any fix by repeating startup through the main menu and
 checking that gameplay can open.
 
-### Investigate governor labor assignment and add a training-only option
+### Investigate Regular governor labor assignment
 
 Players report that the governor can assign roughly twice as many
 farmers to meat production as needed, leave farms with workers but no
@@ -66,13 +72,9 @@ governor was enabled. It then moved two lumberjacks to each of two
 unstaffed yards that produced nothing, leaving only three lumberjacks
 with the slave at the productive yard.
 
-Reproduce these cases in a disposable province and trace the governor's
-worker assignment and training decisions. Check whether it accounts for
-slave requirements and production losses before moving workers. Assess a
-**Training only** mode that sends free slaves to the relevant training
-buildings, leaves economic assignments under player control, and waits
-when no free slaves are available. Test soldier and farmer training and
-verify that workers already assigned to production stay in place.
+Reproduce these specific cases in disposable provinces and trace the
+Regular governor's worker assignment decisions. Check how it accounts
+for slave requirements and production losses before moving workers.
 
 ### Investigate the Spirit school's protective spell
 

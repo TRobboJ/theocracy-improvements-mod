@@ -417,4 +417,29 @@ if (@($patched[($raw + $fieldsBattleStub)..($raw + $fieldsBattleStub + $fieldsCo
 # Install-Hook resumes at FieldsStockCheck after replaying the pointer load.
 Install-Hook $fieldsBattleSite ($fieldsStockCheck - $fieldsBattleSite) $fieldsBattleStub $fieldsCode
 
+$governorSymbol = 0x7c0
+$governorIndex = 72
+[Text.Encoding]::ASCII.GetBytes('TheocracyGovernorTraining').CopyTo($patched, ($raw + $governorSymbol + 2))
+Set-Int32 ($raw + $lookupTable + $governorIndex) ($rva + $governorSymbol)
+Set-Int32 ($raw + $addressTable + $governorIndex) ($rva + $governorSymbol)
+$governorIat = [BitConverter]::GetBytes([int]($baseAddress + $rva + $addressTable + $governorIndex))
+
+# Record the free pool before native worker release. Protect staffed
+# producers in both release passes while Palace training has demand.
+$releaseStub = [Collections.Generic.List[byte]]::new()
+$releaseStub.AddRange([byte[]](0x6a,0,0x6a,0,0x51,0xff,0x15))
+$releaseStub.AddRange($governorIat)
+$releaseStub.AddRange([byte[]](0x83,0xc4,12,0xc3))
+$releaseStub.CopyTo($patched, ($raw + 0x780))
+Install-CallRedirect 0x90e1b 0x8fae0 0x780
+
+$eligibilityStub = [Collections.Generic.List[byte]]::new()
+$eligibilityStub.AddRange([byte[]](0xff,0x74,0x24,8,0xff,0x74,0x24,8,0x51,0xff,0x15))
+$eligibilityStub.AddRange($governorIat)
+$eligibilityStub.AddRange([byte[]](0x83,0xc4,12,0xc2,8,0))
+$eligibilityStub.CopyTo($patched, ($raw + 0x7a0))
+Install-CallRedirect 0x90ba5 0x8f9b0 0x7a0
+Install-CallRedirect 0x8fb49 0x8f9b0 0x7a0
+Install-CallRedirect 0x8fd01 0x8f9b0 0x7a0
+
 [IO.File]::WriteAllBytes($output, $patched)

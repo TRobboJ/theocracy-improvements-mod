@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <wchar.h>
+#include "GovernorTraining.h"
 #include "ProphecySaveGroups.h"
 
 __declspec(dllexport) void __cdecl TheocracyCompactSave(const char *path)
