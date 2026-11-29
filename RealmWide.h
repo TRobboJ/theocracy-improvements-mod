@@ -247,15 +247,15 @@ static void __cdecl run_wide_realm(void) {
     run_native();
 }
 
-static void *__thiscall create_teamhandler_mode(void *mode, int width, int height,
+static void *__thiscall create_fixed_menu_mode(void *mode, int width, int height,
                                                int format, void *palette, void *root) {
     typedef void *(__thiscall *ModeConstructor)(void *, int, int, int, void *, void *);
     const unsigned char *engine = *(const void **)0x006c030c;
     const int *active = NULL;
     if (engine)
         memcpy(&active, engine + 0x22, sizeof active);
-    /* Match the province surface so opening the editor does not reset the display. */
-    if (*(void **)0x006a42a8 && active && active[0] > width &&
+    /* Keep the caller's canvas while laying out the native 800-pixel UI. */
+    if (active && active[0] > width &&
         active[0] <= PROVINCE_MAX_WIDTH && active[1] == height)
         width = active[0];
     return ((ModeConstructor)0x00471d60)(mode, width, height, format, palette, root);
@@ -287,9 +287,67 @@ static void __thiscall center_native_menu(void *dialog, void *parent) {
         center_wide_dialog(dialog, width);
 }
 
-static unsigned char __thiscall select_centered_teamhandler(void *engine, void *mode) {
+static BOOL retain_menu_surface;
+static void *fixed_menu_root;
+static int fixed_menu_width;
+static unsigned fixed_menu_clear_frames;
+
+static unsigned char __thiscall paint_fixed_menu(void *root, void *surface) {
+    typedef unsigned char (__thiscall *PaintControl)(void *, void *);
+    typedef void (__thiscall *FillSurface)(void *, const GameRect *, unsigned);
+    PaintControl paint = (PaintControl)0x0054eef0;
+    FillSurface fill = (FillSurface)0x00485bd0;
+    if (root != fixed_menu_root || !surface)
+        return paint(root, surface);
+    if (fixed_menu_clear_frames) {
+        GameRect canvas = {0, 0, fixed_menu_width, PROVINCE_HEIGHT};
+        fill(surface, &canvas, 0);
+        ((GameMethod)0x0054efc0)(root);
+        --fixed_menu_clear_frames;
+    }
+    unsigned char drawn = paint(root, surface);
+    int margin = (fixed_menu_width - PROVINCE_STOCK_WIDTH) / 2;
+    if (margin > 0) {
+        GameRect left = {0, 0, margin, PROVINCE_HEIGHT};
+        int right_edge = margin + PROVINCE_STOCK_WIDTH;
+        GameRect right = {right_edge, 0, fixed_menu_width - right_edge, PROVINCE_HEIGHT};
+        fill(surface, &left, 0);
+        fill(surface, &right, 0);
+    }
+    return drawn;
+}
+
+static unsigned char __thiscall reset_menu_graphics(void *graphics, const int *mode) {
+    typedef unsigned char (__thiscall *ResetGraphics)(void *, const int *);
+    int current[3];
+    memcpy(&current[0], (unsigned char *)graphics + 0x22, 2 * sizeof(int));
+    memcpy(&current[2], (unsigned char *)graphics + 0x1e, sizeof(int));
+    if (retain_menu_surface && mode[0] == current[0] &&
+        mode[1] == current[1] && mode[2] == current[2])
+        return 1;
+    return ((ResetGraphics)0x0054b380)(graphics, mode);
+}
+
+static unsigned char select_fixed_menu_surface(void *engine, void *mode) {
     typedef unsigned char (__thiscall *SelectMode)(void *, void *);
+    BOOL previous = retain_menu_surface;
+    retain_menu_surface = TRUE;
+    unsigned char selected = ((SelectMode)0x0054f7f0)(engine, mode);
+    retain_menu_surface = previous;
+    return selected;
+}
+
+static unsigned char __thiscall restore_fixed_menu_surface(void *engine, void *mode) {
+    fixed_menu_root = NULL;
+    return select_fixed_menu_surface(engine, mode);
+}
+
+static unsigned char __thiscall select_centered_fixed_menu(void *engine, void *mode) {
     typedef void (__thiscall *LayoutControl)(void *, int, int, GameRect);
+    int *active = NULL;
+    memcpy(&active, (unsigned char *)engine + 0x22, sizeof active);
+    if (active)
+        ((int *)mode)[2] = active[2];
     int width = *(const int *)mode;
     void *root = *(void **)((unsigned char *)mode + 0x14);
     if (root && width > PROVINCE_STOCK_WIDTH && width <= PROVINCE_MAX_WIDTH) {
@@ -297,24 +355,43 @@ static unsigned char __thiscall select_centered_teamhandler(void *engine, void *
         ((GameRect *)((unsigned char *)root + 0x28))->width = PROVINCE_STOCK_WIDTH;
         ((LayoutControl)0x0054eff0)(root, 0, 0, (GameRect){0, 0, width, PROVINCE_HEIGHT});
     }
-    return ((SelectMode)0x0054f7f0)(engine, mode);
+    unsigned char selected = select_fixed_menu_surface(engine, mode);
+    if (selected) {
+        fixed_menu_root = root;
+        fixed_menu_width = width;
+        fixed_menu_clear_frames = 2;
+    }
+    return selected;
 }
 
-static void __thiscall attach_province_escape_dialog(void *engine, void *dialog, int center) {
+static void __thiscall attach_centered_wide_dialog(void *engine, void *dialog, int center) {
     typedef void (__thiscall *AttachDialog)(void *, void *, int);
     int width = active_wide_menu_width(engine);
+    ((AttachDialog)0x00471fb0)(engine, dialog, center);
     if (dialog && width)
         center_wide_dialog(dialog, width);
-    ((AttachDialog)0x00471fb0)(engine, dialog, center);
 }
 
 static void install_wide_realm(void) {
-    realm_redirect(0x005396d4, 0x00471d60, create_teamhandler_mode);
-    realm_redirect(0x00539ebe, 0x0054f7f0, select_centered_teamhandler);
-    realm_redirect(0x00539edd, 0x0054f7f0, select_centered_teamhandler);
+    realm_redirect(0x0054f832, 0x0054b380, reset_menu_graphics);
+    realm_redirect(0x0054f415, 0x0054eef0, paint_fixed_menu);
+    realm_redirect(0x005396d4, 0x00471d60, create_fixed_menu_mode);
+    realm_redirect(0x00493489, 0x00471d60, create_fixed_menu_mode);
+    realm_redirect(0x004e5068, 0x00471d60, create_fixed_menu_mode);
+    realm_redirect(0x00539ebe, 0x0054f7f0, select_centered_fixed_menu);
+    realm_redirect(0x00539edd, 0x0054f7f0, select_centered_fixed_menu);
+    realm_redirect(0x004934b9, 0x0054f7f0, select_centered_fixed_menu);
+    realm_redirect(0x004934d8, 0x0054f7f0, select_centered_fixed_menu);
+    realm_redirect(0x004e5b67, 0x0054f7f0, select_centered_fixed_menu);
+    realm_redirect(0x004e5b8c, 0x0054f7f0, select_centered_fixed_menu);
+    realm_redirect(0x0053a4e2, 0x0054f7f0, restore_fixed_menu_surface);
+    realm_redirect(0x004939d6, 0x0054f7f0, restore_fixed_menu_surface);
+    realm_redirect(0x004e6955, 0x0054f7f0, restore_fixed_menu_surface);
     realm_redirect(0x0044da73, 0x0054f1c0, center_native_menu);
     realm_redirect(0x00479b6b, 0x0054f1c0, center_native_menu);
-    realm_redirect(0x004dd11c, 0x00471fb0, attach_province_escape_dialog);
+    realm_redirect(0x004dd11c, 0x00471fb0, attach_centered_wide_dialog);
+    realm_redirect(0x0051c691, 0x00471fb0, attach_centered_wide_dialog);
+    realm_redirect(0x00479475, 0x00471fb0, attach_centered_wide_dialog);
     if (realm_redirect(0x0051fab5, 0x0051fdf0, create_wide_realm_map) &&
         realm_redirect(0x0051fa34, 0x0051c000, create_wide_realm_hud))
         realm_redirect(0x00494afc, 0x0051f9c0, run_wide_realm);
