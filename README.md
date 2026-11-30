@@ -24,9 +24,9 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
   144 FPS. Extra world draws run separately from simulation ticks.
 - **Prophecy Realm map overlay.** Turn on **Prophecy Overlay** in Game
   Settings to show the legend, province icons, and hover details. It
-  defaults to off. When enabled, see Gold, Jewels, and Stone across the
+  defaults to off. When enabled, see Gold, Jade, and Stone across the
   whole map. Generic badges identify mission provinces from the start. The
-  Jewels icon shows a local jade supply for jewelry production. Hover
+  Jade icon shows a local jade supply for jewelry production. Hover
   over a province you own for details and known remaining reserves.
   Mission names appear after the campaign reveals them.
 

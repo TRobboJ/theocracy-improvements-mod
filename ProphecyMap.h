@@ -20,7 +20,7 @@ enum {
     PROPHECY_STONE_WIDTH = 346, PROPHECY_STONE_HEIGHT = 313,
 };
 static const struct { const char *label; unsigned bitmap; } prophecy_icons[] = {
-    {"Stone", 0x006b5d92}, {"Gold", 0x006b5dd8}, {"Jewels", 0x006b5e1e},
+    {"Stone", 0x006b5d92}, {"Gold", 0x006b5dd8}, {"Jade", 0x006b5e1e},
     {"Mission", 0},
 };
 static unsigned char prophecy_stone[800 + PROPHECY_STONE_WIDTH * PROPHECY_STONE_HEIGHT];
@@ -387,7 +387,7 @@ static void __thiscall draw_prophecy_resources(void *panel, void *surface,
             length += snprintf(detail + length, sizeof detail - length, "\nStarting:%s%s%s",
                                starting & PROPHECY_STONE ? " Stone" : "",
                                starting & PROPHECY_GOLD ? " Gold" : "",
-                               starting & PROPHECY_JADE ? " Jewels (jade)" : "");
+                               starting & PROPHECY_JADE ? " Jade" : "");
         if (length >= 0 && length < sizeof detail && (reserves[hovered].found & 2))
             length += snprintf(detail + length, sizeof detail - length, "\nGold remaining: %llu",
                                reserves[hovered].gold);
@@ -395,7 +395,7 @@ static void __thiscall draw_prophecy_resources(void *panel, void *surface,
             length += snprintf(detail + length, sizeof detail - length, "\nStone remaining: %llu",
                                reserves[hovered].stone);
         if (length >= 0 && length < sizeof detail && (reserves[hovered].found & 4))
-            length += snprintf(detail + length, sizeof detail - length, "\nJewels: %llu jade left",
+            length += snprintf(detail + length, sizeof detail - length, "\nJade remaining: %llu",
                                reserves[hovered].jade);
         static const unsigned mission_names[] = {
             0, 0x0069e018, 0x0069e928, 0x0069e668, 0x0069d110, 0x0069ebf0, 0x0069cfa8,
