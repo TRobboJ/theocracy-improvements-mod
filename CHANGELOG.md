@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
+
+- Added a double-click Windows installer and uninstaller for the Steam release. Players can install without PowerShell.
+- Renamed the Prophecy overlay's Jewels label to Jade.
+- Improved ultrawide viewport sizing and caravan HUD button alignment.
+
+## 0.2.0
 
 - Added Gold, Jewels, Stone, and mission markers to the Prophecy Realm map. Province details are available on hover for owned provinces.
 - Extended Wide Viewport to Prophecy Realm View and restored the floating HUD in Province View.
@@ -9,6 +15,9 @@
 - Improved high-FPS camera pacing when a frame misses its scheduled deadline.
 - Fixed a crash entering provinces that use a building animation hook.
 - The Nexus installer creates missing keybinds from defaults and preserves custom bindings on upgrade.
+- Added the option to continue playing after defeating the Spanish in Prophecy.
+- Fixed governor training that pulled workers from production, commander attack orders that caused troops to regroup first, and the missing attack cursor at reduced zoom.
+- Centered Realm Diplomacy and Exit, kept Save and Province Information on the wide canvas, and fixed the Teamhandler black transition.
 
 ## 0.1.0
 

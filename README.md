@@ -69,46 +69,37 @@ remaining backlog.
 
 ## Install on Windows
 
-1. Install the Steam release of Theocracy and close the game. In Steam,
-   open **Properties → Installed Files → Browse** to locate the game folder.
-   If you already have the mod installed, uninstall that version first
-   using the instructions below.
-2. Download this repository and build the package from its root. Use
-   PowerShell 7 and [Zig](https://ziglang.org/download/).
+### Standalone installer
 
-```powershell
-New-Item -ItemType Directory -Force build | Out-Null
-zig cc -target x86-windows-gnu -O2 -Wall -shared TheocracyOptions.c -o build/TheocracyOptions.dll -luser32
-Copy-Item Build-OptionsMod.ps1, Install-OptionsMod.ps1, New-ControlsBackground.ps1, ProphecyMap.ini build
-Copy-Item keybinds.example.cfg build/keybinds.cfg
-```
+1. Download the [Windows installer](https://github.com/TRobboJ/theocracy-improvements-mod/releases/latest),
+   close Theocracy, and run the downloaded `Setup.exe` file.
+2. Choose the Steam folder containing `theocracy-0.6.85.exe`. Steam can
+   open it for you via **Properties → Installed Files → Browse**.
+3. Confirm the install, then launch Theocracy normally through Steam.
 
-3. Create a folder named `Theocracy Improvements Mod` alongside
-   `theocracy-0.6.85.exe` in the Steam game folder. Copy the contents
-   of `build` into it. When upgrading, keep your existing `Options.ini`
-   and skip replacing `keybinds.cfg` if you want to keep your bindings.
-4. Open a PowerShell terminal in the **game folder** and run the installer.
-   The execution-policy option applies only to the PowerShell process
-   running this command.
+The installer includes the mod files and preserves existing settings and
+custom keybinds. To uninstall, run it again, select the same game folder,
+and choose **No** at the prompt to restore the stock executable.
 
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File '.\Theocracy Improvements Mod\Install-OptionsMod.ps1'
-```
+### ZIP package
 
-5. Launch Theocracy through Steam. You can also run the patched
-   `theocracy-0.6.85.exe` directly from the game folder while Steam is
-   running. The installer generates it from your verified stock executable
-   and keeps a stock backup. It uses the mod DLL and assets in that
-   installation.
+1. Close Theocracy. In Steam, open **Properties → Installed Files → Browse**.
+2. Extract the **Theocracy Improvements Mod** folder from the versioned ZIP
+   beside `theocracy-0.6.85.exe`. If upgrading, merge it into the existing
+   folder to keep your settings and stock backup.
+3. Open the mod folder, double-click **Setup.exe**, and follow the prompt.
+4. Launch Theocracy through Steam.
 
-## Uninstall or upgrade
+Setup verifies the supported Steam executable, backs it up, and patches it
+locally. It creates default keybinds if needed and preserves custom bindings.
 
-Close Theocracy and run this command from the game folder before
-replacing the mod files. It restores the verified stock executable.
+## Uninstall
 
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File '.\Theocracy Improvements Mod\Install-OptionsMod.ps1' -Uninstall
-```
+Close Theocracy and run **Setup.exe** again. If it asks for a folder, choose
+the same game folder. Choose **No** at the install or repair prompt to restore
+the stock executable. The installer keeps your mod settings and saves.
+For older packages without Setup.exe, follow the uninstall instructions
+included in that package.
 
 ## Try the experimental Wide Viewport
 
@@ -116,6 +107,13 @@ To use Wide Viewport, turn it on under Game Settings, press OK, and
 restart the game. Turn it off and restart to restore the stock 4:3 layout.
 
 ## Development
+
+Build the standalone GitHub Release asset with Zig and a clean copy of the
+supported Steam executable. Run this from the source checkout with PowerShell 7.
+
+```powershell
+pwsh -NoProfile -File ./Build-GitHubInstaller.ps1 -StockExe 'C:\path\to\clean\theocracy-0.6.85.exe'
+```
 
 The Prophecy Realm View overlay loads its stock data from `ProphecyMap.ini`.
 For a personal layout adjustment, create `ProphecyMapOffsets.ini` beside
@@ -129,7 +127,7 @@ To prepare a Nexus Mods upload, update [VERSION](VERSION) and
 on your PATH.
 
 ```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File ./Build-NexusPackage.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./Build-NexusPackage.ps1 -StockExe 'C:\path\to\clean\theocracy-0.6.85.exe'
 ```
 
 The versioned ZIP in `build` includes the compiled DLL, installer, and

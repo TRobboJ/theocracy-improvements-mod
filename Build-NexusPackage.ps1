@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Zig = 'zig',
+    [string]$StockExe,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'build')
 )
 
@@ -26,13 +27,40 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Zig failed with exit code $LASTEXITCODE." }
     Copy-Item -LiteralPath $dll -Destination $mod
 
-    foreach ($file in 'Install-OptionsMod.ps1', 'Build-OptionsMod.ps1', 'New-ControlsBackground.ps1', 'ProphecyMap.ini') {
+    $files = @('ProphecyMap.ini', 'keybinds.example.cfg')
+    if (!$StockExe) {
+        $files += 'Install-OptionsMod.ps1', 'Build-OptionsMod.ps1', 'New-ControlsBackground.ps1'
+    }
+    foreach ($file in $files) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $mod
     }
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'keybinds.example.cfg') -Destination $mod
+    if ($StockExe) {
+        & (Join-Path $PSScriptRoot 'Build-WindowsInstaller.ps1') -StockExe $StockExe `
+            -ModDll (Join-Path $mod 'TheocracyOptions.dll') -Stage $stage -Zig $Zig
+    }
     Copy-Item -LiteralPath $changelog -Destination $stage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -Destination $stage
-    @"
+    $instructions = if ($StockExe) {
+        @"
+Theocracy Improvements Mod v$version
+
+Requires the supported Steam Windows release of Theocracy.
+
+1. Close Theocracy. In Steam, open Properties > Installed Files > Browse.
+2. Extract the Theocracy Improvements Mod folder beside theocracy-0.6.85.exe.
+   If upgrading, merge the folders so your settings and stock backup are kept.
+3. Open that mod folder and double-click Setup.exe. Follow the prompt.
+4. Launch Theocracy normally through Steam.
+
+Setup verifies and backs up the Steam executable, then patches it locally.
+To uninstall, close the game, run Setup.exe again, and choose No when
+prompted to restore the stock executable. Your settings and saves are kept.
+
+Enable the optional Prophecy resource overlay in Game Settings.
+See CHANGELOG.md for the changes in this release.
+"@
+    } else {
+        @"
 Theocracy Improvements Mod v$version
 
 Requires the Steam Windows release of Theocracy and PowerShell 7.
@@ -57,7 +85,9 @@ The Prophecy campaign map shows resource and generic mission markers. Hover
 over an owned province or its marker for details. Edit ProphecyMapOffsets.ini to adjust positions
 relative to the native map markers, then restart the game.
 See CHANGELOG.md for the changes in this release.
-"@ | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding utf8
+"@
+    }
+    $instructions | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding utf8
 
     $stagedArchive = Join-Path $stage 'package.zip'
     Compress-Archive -LiteralPath @($mod, (Join-Path $stage 'README.txt'),
