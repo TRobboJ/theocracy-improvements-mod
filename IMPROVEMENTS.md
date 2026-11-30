@@ -62,6 +62,12 @@
 
 ## TODO
 
+### Fix population growth from unfinished hospitals
+
+Hospitals reportedly increase population growth while still under construction.
+Verify the effect before and after completion, then apply the hospital bonus
+only once construction is complete.
+
 ### Add a priest auto-cast toggle
 
 Priests other than Nature priests reportedly cast single-target offensive spells
