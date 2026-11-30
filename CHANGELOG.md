@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4
+
+- Fixed a crash when switching to Bird's Eye View in The Revolt.
+- Fixed remapped camera keys firing their original unit commands, including S issuing Stop when bound to Move Camera Down.
+
 ## 0.2.3
 
 - Fixed dead spots for single-click and drag selection at both edges of wide Province View, including when zoomed out with the Space sidebar open.

@@ -396,7 +396,21 @@ static void __thiscall paint_battle_results(void *dialog, void *surface,
     ((Paint)0x00511dd0)(dialog, surface, bounds, clip);
 }
 
+static unsigned char __thiscall cursor_terrain_permission(void *tile) {
+    typedef unsigned char (__thiscall *TileFlag)(void *);
+    return tile ? ((TileFlag)0x004354a0)(tile) : 0;
+}
+
+static unsigned char __thiscall cursor_secondary_terrain_flag(void *tile) {
+    typedef unsigned char (__thiscall *TileFlag)(void *);
+    return tile ? ((TileFlag)0x0043b4d0)(tile) : 0;
+}
+
 static void install_wide_realm(void) {
+    // A visible cursor can project off-map, particularly after a view change.
+    // Use the native blocked-terrain cursor if there is no tile to inspect.
+    realm_redirect(0x004ddaf5, 0x004354a0, cursor_terrain_permission);
+    realm_redirect(0x004ddb0c, 0x0043b4d0, cursor_secondary_terrain_flag);
     static const unsigned pointer_bounds_calls[] = {
         0x004d761d, 0x004d7701, 0x004d77a4, 0x004d787c,
         0x004d9798, 0x004d9b9c, 0x004d9cc9, 0x004d9ea4,

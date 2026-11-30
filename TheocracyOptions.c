@@ -674,8 +674,9 @@ __declspec(dllexport) void __cdecl TheocracyKeyEvent(unsigned *event, const void
     if (!manager || (state[0xaa] & 7)) return;
     unsigned context = has_modal(engine) ? DIALOG :
                        (shared->title_active ? TITLE_MENU : GAMEPLAY);
-    // Text-entry focus uses the stock keyboard unchanged.
-    if (context != TITLE_MENU && !options_panel &&
+    // Province modes also carry a palette pointer here. That must not
+    // suppress gameplay remapping while the province palette is active.
+    if (context == DIALOG && !options_panel &&
         *(void **)((unsigned char *)manager + 0x24)) return;
     if (context == GAMEPLAY && !*camera_settings) return;
     BOOL suppress_stock = FALSE;
