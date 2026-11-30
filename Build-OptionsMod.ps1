@@ -338,8 +338,8 @@ foreach ($animation in @(
     }
     Install-Hook $animation.Site $animation.Length $animation.Stub $code
 }
-# The tick-driven drag endpoint starts in viewport coordinates, just like
-# the button event. Map both into the same world sample before comparing.
+# The stock tick clamps the projected drag endpoint to viewport bounds.
+# Recover the screen endpoint and project it once before updating the box.
 $dragSite = 0xdd6d1
 $dragStub = 0x880
 $dragSymbol = 0x860

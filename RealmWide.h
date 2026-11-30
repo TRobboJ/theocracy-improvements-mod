@@ -397,6 +397,13 @@ static void __thiscall paint_battle_results(void *dialog, void *surface,
 }
 
 static void install_wide_realm(void) {
+    static const unsigned pointer_bounds_calls[] = {
+        0x004d761d, 0x004d7701, 0x004d77a4, 0x004d787c,
+        0x004d9798, 0x004d9b9c, 0x004d9cc9, 0x004d9ea4,
+        0x004dd738, 0x004dd868,
+    };
+    for (unsigned i = 0; i < sizeof pointer_bounds_calls / sizeof pointer_bounds_calls[0]; ++i)
+        realm_redirect(pointer_bounds_calls[i], 0x004dd360, check_world_pointer_bounds);
     realm_redirect(0x004da248, 0x00430610, capture_drag_anchor);
     realm_redirect(0x0047cce0, 0x00450860, move_emulate_confirmation);
     realm_redirect(0x004d46e1, 0x00471fb0, attach_centered_wide_dialog);

@@ -316,6 +316,7 @@ typedef struct {
     LONG auxiliary_pitch;
 } ProvinceSurface;
 static GamePoint *__thiscall capture_drag_anchor(GamePoint *, GamePoint *, const GamePoint *);
+static unsigned char __thiscall check_world_pointer_bounds(void *, const GamePoint *);
 #include "RealmWide.h"
 #include "DisplayBorder.h"
 #include "ProphecyMap.h"
@@ -1174,12 +1175,26 @@ static void map_viewport_point(void *viewport, GamePoint *point) {
     probe_align_point(viewport, point);
 }
 
+static unsigned char __thiscall check_world_pointer_bounds(void *province, const GamePoint *point) {
+    typedef unsigned char (__thiscall *CheckBounds)(void *, const GamePoint *);
+    void *viewport = *(void **)((unsigned char *)province + 0x40daf);
+    GamePoint screen;
+    // The viewport projects its pointer before dispatching it to both the
+    // button handlers and the tick. Test acceptance against the widget.
+    if (viewport && viewport == zoom_viewport) {
+        ((LocalPoint)0x0054f160)(viewport, &screen);
+        point = &screen;
+    }
+    return ((CheckBounds)0x004dd360)(province, point);
+}
+
+typedef GamePoint *(__thiscall *AddPoints)(GamePoint *, GamePoint *, const GamePoint *);
+
 static void *drag_province;
 static GamePoint drag_start;
 
 static GamePoint *__thiscall capture_drag_anchor(GamePoint *camera, GamePoint *output,
                                                 const GamePoint *point) {
-    typedef GamePoint *(__thiscall *AddPoints)(GamePoint *, GamePoint *, const GamePoint *);
     unsigned char *province = (unsigned char *)camera - 0x40da7;
     void *viewport = *(void **)(province + 0x40daf);
     drag_province = viewport ? province : NULL;
@@ -1228,7 +1243,15 @@ __declspec(dllexport) GamePoint *__cdecl TheocracyZoomPoint(void *viewport, Game
 __declspec(dllexport) ULONGLONG __cdecl TheocracyDragPoint(void *province, LONG x, LONG y) {
     void *viewport = *(void **)((unsigned char *)province + 0x40daf);
     GamePoint point = {x, y};
-    map_viewport_point(viewport, &point);
+    if (viewport && viewport == zoom_viewport) {
+        const GameRect *bounds = (const void *)((unsigned char *)viewport + 0x28);
+        // The tick clamps its projected point to screen bounds before calling
+        // us. Recover the actual screen point and project it exactly once.
+        ((LocalPoint)0x0054f160)(viewport, &point);
+        point.x = clamp_drag_coordinate(point.x, bounds->width);
+        point.y = clamp_drag_coordinate(point.y, bounds->height);
+        map_viewport_point(viewport, &point);
+    }
     return (ULONGLONG)(DWORD)point.x | ((ULONGLONG)(DWORD)point.y << 32);
 }
 

@@ -55,6 +55,11 @@
   texture is missing. A forced texture loss reproduced the reported white
   bands before the fix and produced black margins afterward.
 
+- **Selection at the widescreen edges.** The input bounds now use the
+  visible viewport. Unit picking uses the already projected world point,
+  and the drag endpoint is projected once from the actual cursor so both
+  widened edges work when zoomed out.
+
 ## TODO
 
 ### Add a priest auto-cast toggle

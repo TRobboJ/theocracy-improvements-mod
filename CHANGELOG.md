@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Fixed dead spots for single-click and drag selection at both edges of wide Province View, including when zoomed out with the Space sidebar open.
+
 ## 0.2.2
 
 - Fall back to black side margins if the Steam display wrapper loses its decorative border texture.
