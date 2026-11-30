@@ -57,6 +57,14 @@
 
 ## TODO
 
+### Add a priest auto-cast toggle
+
+Priests other than Nature priests reportedly cast single-target offensive spells
+as soon as they spot an enemy, spending mana the player may want to save. Verify
+which priests and spells do this, then investigate a toggle on the priest's
+command panel. With auto-cast off, priests should still accept manual spell
+commands. Turning it back on should restore stock behavior.
+
 ### Add diminishing returns to stacked spells
 
 Spells are reported to stack at full strength. The Spirit school's
