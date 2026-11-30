@@ -373,6 +373,8 @@ static void __thiscall attach_centered_wide_dialog(void *engine, void *dialog, i
 }
 
 static void install_wide_realm(void) {
+    realm_redirect(0x004f99b0, 0x0044bed0, attach_province_caravan_button);
+    realm_redirect(0x004f9a30, 0x0044bed0, attach_province_caravan_button);
     realm_redirect(0x0054f832, 0x0054b380, reset_menu_graphics);
     realm_redirect(0x0054f415, 0x0054eef0, paint_fixed_menu);
     realm_redirect(0x005396d4, 0x00471d60, create_fixed_menu_mode);

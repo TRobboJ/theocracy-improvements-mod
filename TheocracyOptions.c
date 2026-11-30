@@ -190,11 +190,35 @@ typedef void (__thiscall *HudControlMove)(void *, int, int, BOOL);
 static int viewport_width_for_display(int width, int height) {
     int screen_height = GetSystemMetrics(SM_CYSCREEN);
     int screen_width = GetSystemMetrics(SM_CXSCREEN);
-    // The graphics wrapper may already have switched the current display mode.
+    // The wrapper can switch video modes. Resolve the desktop mode of the
+    // screen containing the game window, including when it is not primary.
+    HWND window = GetActiveWindow();
+    MONITORINFOEXW monitor = {.cbSize = sizeof(monitor)};
+    const WCHAR *device = NULL;
+    if (window && GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                                 (MONITORINFO *)&monitor))
+        device = monitor.szDevice;
     DEVMODEW desktop_mode = {.dmSize = sizeof(desktop_mode)};
-    if (EnumDisplaySettingsW(NULL, ENUM_REGISTRY_SETTINGS, &desktop_mode)) {
+    if (EnumDisplaySettingsW(device, ENUM_REGISTRY_SETTINGS, &desktop_mode)) {
         screen_width = desktop_mode.dmPelsWidth;
         screen_height = desktop_mode.dmPelsHeight;
+    }
+    // cnc-ddraw can present into an explicitly sized window on any desktop.
+    WCHAR wrapper[MAX_PATH], fullscreen[16];
+    DWORD config_length = GetEnvironmentVariableW(L"CNC_DDRAW_CONFIG_FILE", wrapper, MAX_PATH);
+    BOOL have_config = config_length ? config_length < MAX_PATH :
+        get_mod_path(wrapper, L"..\\ddraw.ini");
+    if (have_config)
+        GetPrivateProfileStringW(L"ddraw", L"fullscreen", L"false", fullscreen, 16, wrapper);
+    if (have_config && (lstrcmpiW(fullscreen, L"false") == 0 ||
+                        lstrcmpW(fullscreen, L"0") == 0)) {
+        UINT output_width = GetPrivateProfileIntW(L"ddraw", L"width", 0, wrapper);
+        UINT output_height = GetPrivateProfileIntW(L"ddraw", L"height", 0, wrapper);
+        if (output_width >= (UINT)width && output_width <= 32768 &&
+            output_height >= (UINT)height && output_height <= 32768) {
+            screen_width = output_width;
+            screen_height = output_height;
+        }
     }
     int wide_width = screen_height > 0 ? (MulDiv(screen_width, height, screen_height) + 3) & ~3 : width;
     return wide_width > width && wide_width <= PROVINCE_MAX_WIDTH ? wide_width : width;
@@ -260,12 +284,6 @@ __declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width,
                 FlushInstructionCache(GetCurrentProcess(), layout[i].operand, sizeof(value));
             }
             select_province_hud();
-            // These two caravan buttons are created during startup, before
-            // the province constructor attaches them to the navigation bar.
-            HudControlMove move_control = (HudControlMove)0x00450860;
-            int nav_shift = province_hud_shift(0, extra);
-            move_control((void *)0x006a8588, 335 + nav_shift, 3, FALSE);
-            move_control((void *)0x006a75c0, 360 + nav_shift, 3, FALSE);
             width = wide_width;
         }
         // Several operands share a page. Restore in reverse order.
@@ -276,6 +294,16 @@ __declspec(dllexport) void *__cdecl TheocracyProvinceMode(void *mode, int width,
         }
     }
     return ((ProvinceModeCtor)0x00494cf0)(mode, width, height, format);
+}
+
+static void __thiscall attach_province_caravan_button(void *nav, void *button) {
+    const GameRect *bounds = (const void *)((unsigned char *)nav + 0x28);
+    int extra = bounds->width - PROVINCE_STOCK_WIDTH;
+    int left = button == (void *)0x006a8588 ? 335 : 360;
+    if (extra > 0 && bounds->width <= PROVINCE_MAX_WIDTH)
+        left += province_hud_shift(0, extra);
+    ((HudControlMove)0x00450860)(button, left, 3, FALSE);
+    ((void (__thiscall *)(void *, void *))0x0044bed0)(nav, button);
 }
 
 typedef struct {
