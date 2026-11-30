@@ -62,6 +62,13 @@
 
 ## TODO
 
+### Fix audio volume resetting on screen changes
+
+Audio reportedly resets to maximum when switching screens. Reproduce the issue
+with sound effects and ambient volume below maximum. Trace where each screen
+applies the mixer settings, fix the reset, and confirm both volume levels
+stay at the values the player selected across screen transitions.
+
 ### Fix population growth from unfinished hospitals
 
 Hospitals reportedly increase population growth while still under construction.
