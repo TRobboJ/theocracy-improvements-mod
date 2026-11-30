@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+- Fall back to black side margins if the Steam display wrapper loses its decorative border texture.
+- Center the Emulate confirmation and battle results in widescreen. Clear the battlefield from the results screen margins.
+- Restore the floating HUD when switching from Strategic View to Bird's Eye or Normal View.
+- Keep the drag-selection outline aligned with the cursor at non-default zoom levels.
+
 ## 0.2.1
 
 - Added a double-click Windows installer and uninstaller for the Steam release. Players can install without PowerShell.

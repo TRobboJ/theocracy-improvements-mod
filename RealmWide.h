@@ -372,7 +372,39 @@ static void __thiscall attach_centered_wide_dialog(void *engine, void *dialog, i
         center_wide_dialog(dialog, width);
 }
 
+static void __thiscall move_emulate_confirmation(void *dialog, int x, int y, BOOL refresh) {
+    int width = active_wide_menu_width(*(void **)0x006c030c);
+    const GameRect *bounds = (const void *)((unsigned char *)dialog + 0x28);
+    if (width && bounds->width > 0 && bounds->width < width)
+        x = (width - bounds->width) / 2;
+    ((HudControlMove)0x00450860)(dialog, x, y, refresh);
+}
+
+static void __thiscall paint_battle_results(void *dialog, void *surface,
+                                           const GameRect *bounds, const GameRect *clip) {
+    typedef void (__thiscall *Paint)(void *, void *, const GameRect *, const GameRect *);
+    typedef void (__thiscall *Fill)(void *, const GameRect *, unsigned);
+    int width = active_wide_menu_width(*(void **)0x006c030c);
+    if (width && surface) {
+        int left = (width - PROVINCE_STOCK_WIDTH) / 2;
+        GameRect margin = {0, 0, left, PROVINCE_HEIGHT};
+        ((Fill)0x00485bd0)(surface, &margin, 0);
+        margin.left = left + PROVINCE_STOCK_WIDTH;
+        margin.width = width - margin.left;
+        ((Fill)0x00485bd0)(surface, &margin, 0);
+    }
+    ((Paint)0x00511dd0)(dialog, surface, bounds, clip);
+}
+
 static void install_wide_realm(void) {
+    realm_redirect(0x004da248, 0x00430610, capture_drag_anchor);
+    realm_redirect(0x0047cce0, 0x00450860, move_emulate_confirmation);
+    realm_redirect(0x004d46e1, 0x00471fb0, attach_centered_wide_dialog);
+    void **results_paint = (void **)0x005885c4;
+    if (*results_paint == (void *)0x00511dd0) {
+        void *paint = paint_battle_results;
+        realm_patch(results_paint, &paint, sizeof paint);
+    }
     realm_redirect(0x004f99b0, 0x0044bed0, attach_province_caravan_button);
     realm_redirect(0x004f9a30, 0x0044bed0, attach_province_caravan_button);
     realm_redirect(0x0054f832, 0x0054b380, reset_menu_graphics);

@@ -46,6 +46,15 @@
   The harness verified the clock, a native save and reload, and the
   transition from a staged one-unit battle to the victory sequence.
 
+- **The Priest widescreen regressions.** The Emulate confirmation and battle
+  results are centered, and the results screen clears the battlefield from
+  its side margins. The floating HUD repaints when returning from Strategic
+  View to Bird's Eye or Normal View. At non-default zoom, the selection
+  outline uses the cursor's screen-space start and end positions.
+  The Steam display wrapper uses a black fallback if its decorative border
+  texture is missing. A forced texture loss reproduced the reported white
+  bands before the fix and produced black margins afterward.
+
 ## TODO
 
 ### Add diminishing returns to stacked spells

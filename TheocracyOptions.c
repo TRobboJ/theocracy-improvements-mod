@@ -315,7 +315,9 @@ typedef struct {
     DWORD auxiliary;
     LONG auxiliary_pitch;
 } ProvinceSurface;
+static GamePoint *__thiscall capture_drag_anchor(GamePoint *, GamePoint *, const GamePoint *);
 #include "RealmWide.h"
+#include "DisplayBorder.h"
 #include "ProphecyMap.h"
 #include "CoordinatedAttack.h"
 #include "ProphecyVictory.h"
@@ -328,6 +330,7 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     frame_rate = valid_frame_rate(GetPrivateProfileIntW(L"Options", L"FrameRate", 0, path));
     prophecy_overlay_enabled = GetPrivateProfileIntW(L"Options", L"ProphecyOverlay", 0, path) == 1;
     install_wide_realm();
+    install_display_border();
     install_prophecy_overlay();
     install_coordinated_attack();
     install_prophecy_victory();
@@ -1171,6 +1174,51 @@ static void map_viewport_point(void *viewport, GamePoint *point) {
     probe_align_point(viewport, point);
 }
 
+static void *drag_province;
+static GamePoint drag_start;
+
+static GamePoint *__thiscall capture_drag_anchor(GamePoint *camera, GamePoint *output,
+                                                const GamePoint *point) {
+    typedef GamePoint *(__thiscall *AddPoints)(GamePoint *, GamePoint *, const GamePoint *);
+    unsigned char *province = (unsigned char *)camera - 0x40da7;
+    void *viewport = *(void **)(province + 0x40daf);
+    drag_province = viewport ? province : NULL;
+    if (viewport)
+        ((LocalPoint)0x0054f160)(viewport, &drag_start);
+    return ((AddPoints)0x00430610)(camera, output, point);
+}
+
+static LONG clamp_drag_coordinate(LONG value, LONG size) {
+    return value < 0 ? 0 : value >= size ? size - 1 : value;
+}
+
+static void paint_zoom_drag(ProvinceSurface *surface, const GameRect *viewport, GamePoint end) {
+    LONG x0 = clamp_drag_coordinate(drag_start.x, viewport->width);
+    LONG x1 = clamp_drag_coordinate(end.x, viewport->width);
+    LONG y0 = clamp_drag_coordinate(drag_start.y, viewport->height);
+    LONG y1 = clamp_drag_coordinate(end.y, viewport->height);
+    LONG left = viewport->left + min(x0, x1), right = viewport->left + max(x0, x1);
+    LONG top = viewport->top + min(y0, y1), bottom = viewport->top + max(y0, y1);
+    for (LONG y = top; y <= bottom; ++y) {
+        unsigned short *row = (void *)((unsigned char *)surface->pixels + y * surface->pitch);
+        if (y == top || y == bottom)
+            for (LONG x = left; x <= right; ++x)
+                row[x] = 0xffe0;
+        else
+            row[left] = row[right] = 0xffe0;
+    }
+}
+
+static void refresh_wide_province_hud(void *viewport, ProvinceSurface *surface) {
+    typedef void (__thiscall *PaintControl)(void *, void *);
+    unsigned char *root = *(void **)((unsigned char *)viewport + 0xc);
+    if (!root || root + 0x1103b != viewport)
+        return;
+    void *hud = root + 0x11277;
+    ((GameMethod)0x0054eec0)(hud);
+    ((PaintControl)0x0054eef0)(hud, surface);
+}
+
 __declspec(dllexport) GamePoint *__cdecl TheocracyZoomPoint(void *viewport, GamePoint *point) {
     ((LocalPoint)0x0054f160)(viewport, point);
     map_viewport_point(viewport, point);
@@ -1198,17 +1246,15 @@ __declspec(dllexport) void __cdecl TheocracyZoomDraw(
         zoom_distance = 100;
         zoom_wheel_remainder = 0;
     }
-    if (mode == 1 && viewport && surface && surface->width > PROVINCE_STOCK_WIDTH) {
-        // Bird's Eye caches stationary terrain in an 800-pixel surface.
-        // Mark its cached camera stale so stock paints the live wide clip.
-        const GamePoint *camera = (const GamePoint *)(state + 0x40da7);
-        GamePoint *cached_camera = (GamePoint *)0x006a40b8;
-        cached_camera->x = camera->x ^ 1;
+    if (mode != 0 && viewport && surface && surface->width > PROVINCE_STOCK_WIDTH) {
+        if (mode == 1) {
+            // Bird's Eye caches stationary terrain in an 800-pixel surface.
+            const GamePoint *camera = (const GamePoint *)(state + 0x40da7);
+            GamePoint *cached_camera = (GamePoint *)0x006a40b8;
+            cached_camera->x = camera->x ^ 1;
+        }
         draw(province, surface, origin);
-        // The wide world reaches y=0. Repaint the floating HUD and its
-        // controls in their existing position after this terrain pass.
-        unsigned char *hud = (unsigned char *)viewport - 0x1103b + 0x11277;
-        ((GameMethod)0x0054eec0)(hud);
+        refresh_wide_province_hud(viewport, surface);
         return;
     }
     if (!viewport || !surface || surface->vtable != 0x005898e8 ||
@@ -1232,6 +1278,8 @@ __declspec(dllexport) void __cdecl TheocracyZoomDraw(
     zoom_viewport = viewport;
     if (zoom_distance == 100) {
         draw(province, surface, origin);
+        if (surface->width > PROVINCE_STOCK_WIDTH)
+            refresh_wide_province_hud(viewport, surface);
         return;
     }
 
@@ -1268,7 +1316,17 @@ __declspec(dllexport) void __cdecl TheocracyZoomDraw(
     surface->pixels = zoom_pixels;
     surface->pitch = scratch_width * sizeof(*zoom_pixels);
     surface->auxiliary_pitch = surface->pitch;
+    GameRect *native_drag = (void *)(state + 0x40e36);
+    GameRect saved_drag = *native_drag;
+    void *engine = *(void **)0x006c030c;
+    BOOL drawing_drag = drag_province == province && engine &&
+        (((unsigned (__thiscall *)(void *))0x0054fd10)(engine) & 1) &&
+        saved_drag.width > 0 && saved_drag.height > 0;
+    if (drawing_drag)
+        native_drag->width = 0;
     draw(province, surface, origin);
+    if (drawing_drag)
+        *native_drag = saved_drag;
     *surface = original_surface;
     *camera = original_camera;
     *rect = original;
@@ -1303,6 +1361,13 @@ __declspec(dllexport) void __cdecl TheocracyZoomDraw(
     zoom_height = height;
     zoom_view_width = original.width;
     zoom_view_height = original.height;
+    if (drawing_drag) {
+        GamePoint end;
+        ((LocalPoint)0x0054f160)(viewport, &end);
+        paint_zoom_drag(surface, &original, end);
+    }
+    if (surface->width > PROVINCE_STOCK_WIDTH)
+        refresh_wide_province_hud(viewport, surface);
 }
 
 
