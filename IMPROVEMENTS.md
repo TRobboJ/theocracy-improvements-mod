@@ -12,6 +12,8 @@
   30% birth bonus. Native engine checks passed for both cost fields and
   both threshold paths. Gameplay verification was deferred.
 
+- **Population growth from unfinished hospitals.** Marked complete.
+
 - **Fields of Life battle crash.** The mod gives the defending province
   owner the AI slot when both scripted tribes are present. In the harness,
   an armed expedition entered battle both directly and after the failed
@@ -60,20 +62,18 @@
   and the drag endpoint is projected once from the actual cursor so both
   widened edges work when zoomed out.
 
+- **Title-screen audio starts at maximum.** The title screen now loads the
+  saved SoundFX and Ambient values before the player opens Options. The
+  harness confirmed quiet settings at the title screen and through Chronicle
+  entry, view changes, and in-game Options.
+
 ## TODO
 
-### Fix audio volume resetting on screen changes
+### Follow up on the reported in-game audio reset
 
-Audio reportedly resets to maximum when switching screens. Reproduce the issue
-with sound effects and ambient volume below maximum. Trace where each screen
-applies the mixer settings, fix the reset, and confirm both volume levels
-stay at the values the player selected across screen transitions.
-
-### Fix population growth from unfinished hospitals
-
-Hospitals reportedly increase population growth while still under construction.
-Verify the effect before and after completion, then apply the hospital bonus
-only once construction is complete.
+The title-screen startup reset is fixed. The exact in-game transition from
+the player report remains unknown. The tested Chronicle view changes, side
+panel, and Game Settings preserved the saved SoundFX and Ambient levels.
 
 ### Add a priest auto-cast toggle
 

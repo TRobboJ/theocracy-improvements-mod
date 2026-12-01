@@ -13,7 +13,7 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
   engine checks passed. Gameplay verification was deferred.
 
 - **Native Options menu.** Open the game's Game Settings dialog from the
-  main menu to adjust mouse speed and choose whether to skip opening videos.
+  main menu to adjust mouse speed, CD music volume, and opening video playback.
 - **Editable controls.** Change key bindings on the Controls page and
   restore the defaults from the same dialog.
 - **Control-group camera focus.** Press a control-group number twice to

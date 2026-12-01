@@ -85,7 +85,8 @@ typedef GamePoint *(__cdecl *MeasureText)(GamePoint *, void *, const char *);
 enum {
     SKIP_VIDEOS = 1200, MOUSE_SLIDER, SWITCH_SETTINGS_PAGE,
     RESET_BINDS, FRAME_RATE, WIDE_VIEWPORT, PROPHECY_OVERLAY, BINDING_ROW = 1300,
-    MOUSE_SLIDER_Y = 191, CD_TRACKS_Y = 228, SKIP_VIDEOS_Y = 262,
+    MUSIC_SLIDER_Y = 112, AMBIENT_SLIDER_Y = 148, SCROLL_SLIDER_Y = 184,
+    MOUSE_SLIDER_Y = 218, CD_TRACKS_Y = 245, SKIP_VIDEOS_Y = 269,
     FRAME_RATE_Y = 309, WIDE_VIEWPORT_Y = 328, PROPHECY_OVERLAY_Y = 347,
     PROVINCE_STOCK_WIDTH = 800, PROVINCE_HEIGHT = 600, PROVINCE_MAX_WIDTH = 2048
 };
@@ -140,6 +141,8 @@ static void *use_title_scroll_settings(void) {
 }
 static void *panel_vtable[6];
 static LONG draft_mouse;
+static unsigned music_volume = 100;
+static unsigned draft_music_volume;
 static unsigned frame_rate, draft_frame_rate;
 static BOOL wide_viewport, draft_wide_viewport;
 static BOOL prophecy_overlay_enabled, draft_prophecy_overlay;
@@ -644,10 +647,56 @@ static void __thiscall skip_automatic_combat_focus(void *province, LONG x, LONG 
     (void)y;
 }
 
+static void apply_music_volume(unsigned percent) {
+    WCHAR module_path[MAX_PATH];
+    DWORD length = GetModuleFileNameW(NULL, module_path, MAX_PATH);
+    if (!length || length >= MAX_PATH) return;
+    WCHAR *name = wcsrchr(module_path, L'\\');
+    if (!name || (size_t)(name - module_path) + 11 > MAX_PATH) return;
+    wcscpy(name + 1, L"winmm.dll");
+    HMODULE wrapper = GetModuleHandleW(module_path);
+    if (!wrapper) return;
+    /* Direct-WinMM exposes this alias for CD audio gain. Do not use the
+       system auxiliary mixer if the game-local wrapper is unavailable. */
+    typedef UINT (WINAPI *SetCdGain)(UINT, DWORD);
+    SetCdGain set_gain = (SetCdGain)GetProcAddress(wrapper, "_uxSetVolume");
+    if (!set_gain) return;
+    DWORD gain = (percent * 65535u + 50u) / 100u;
+    set_gain(0, gain | gain << 16);
+}
+
+static void __cdecl draw_shifted_ambient(void *surface, void *font, const char *label,
+                                      LONG x, LONG y, void *clip, int mode) {
+    ((GameDrawText)0x0054c750)(surface, font, label, x, y + AMBIENT_SLIDER_Y - 116, clip, mode);
+}
+
+static void __cdecl draw_shifted_scroll(void *surface, void *font, const char *label,
+                                     LONG x, LONG y, void *clip, int mode) {
+    ((GameDrawText)0x0054c750)(surface, font, label, x, y + SCROLL_SLIDER_Y - 154, clip, mode);
+}
+
+static void __cdecl draw_shifted_cd_toggle(void *surface, void *font, const char *label,
+                                        LONG x, LONG y, void *clip, int mode) {
+    ((GameDrawText)0x0054c750)(surface, font, label, x, y + CD_TRACKS_Y - 228, clip, mode);
+}
+
+static void install_music_layout(void) {
+    static const unsigned ambient_calls[] = {0x004c74ee, 0x004c75ae, 0x004c766b};
+    static const unsigned scroll_calls[] = {0x004c752e, 0x004c75f1, 0x004c76ab};
+    for (unsigned i = 0; i < sizeof ambient_calls / sizeof *ambient_calls; ++i) {
+        realm_redirect(ambient_calls[i], 0x0054c750, draw_shifted_ambient);
+        realm_redirect(scroll_calls[i], 0x0054c750, draw_shifted_scroll);
+    }
+    realm_redirect(0x004c76eb, 0x0054c750, draw_shifted_cd_toggle);
+}
+
 __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     WCHAR path[MAX_PATH];
     if (!get_mod_path(path, L"Options.ini")) return 0;
     shared->mouse_percent = read_percent(path, L"MouseSpeed");
+    music_volume = min(100u, GetPrivateProfileIntW(L"Options", L"MusicVolume", 100, path));
+    apply_music_volume(music_volume);
+    install_music_layout();
     read_bindings();
     frame_rate = valid_frame_rate(GetPrivateProfileIntW(L"Options", L"FrameRate", 0, path));
     prophecy_overlay_enabled = GetPrivateProfileIntW(L"Options", L"ProphecyOverlay", 0, path) == 1;
@@ -663,7 +712,7 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
 }
 
 static BOOL save_options(void) {
-    WCHAR path[MAX_PATH], values[128];
+    WCHAR path[MAX_PATH], values[160];
     if (!get_mod_path(path, L"Options.ini")) return FALSE;
     int next = wsprintfW(values, L"MouseSpeed=%ld", draft_mouse) + 1;
 
@@ -671,11 +720,14 @@ static BOOL save_options(void) {
     next += wsprintfW(values + next, L"FrameRate=%u", draft_frame_rate) + 1;
     next += wsprintfW(values + next, L"WideViewport=%d", !!draft_wide_viewport) + 1;
     next += wsprintfW(values + next, L"ProphecyOverlay=%d", !!draft_prophecy_overlay) + 1;
+    next += wsprintfW(values + next, L"MusicVolume=%u", draft_music_volume) + 1;
     values[next] = 0;
     if (!WritePrivateProfileSectionW(L"Options", values, path)) return FALSE;
     shared->mouse_x_remainder = 0;
     shared->mouse_y_remainder = 0;
     shared->mouse_percent = draft_mouse;
+    music_volume = draft_music_volume;
+    apply_music_volume(music_volume);
     frame_rate = draft_frame_rate;
     wide_viewport = draft_wide_viewport;
     if (prophecy_overlay_enabled != draft_prophecy_overlay) {
@@ -843,6 +895,27 @@ static BOOL has_modal(const void *engine) {
     return options_panel || (top && top[0x68]);
 }
 
+static BOOL has_active_text_input(const unsigned char *control) {
+    if (!control) return FALSE;
+    const void *const *vtable = *(const void *const *const *)control;
+    // Match the native editable-row input handler, including derived rows.
+    if (vtable[2] == ((const void *const *)0x00585b70)[2] &&
+        (*(const unsigned short *)(control + 0x4e) & 8) &&
+        (control[0x7d] & 1) && !*(const unsigned *)(control + 0x81) &&
+        (!(control[0x7d] & 4) ||
+         ((unsigned char (__thiscall *)(const void *))0x0054f1a0)(control))) return TRUE;
+
+    // Follow the native dispatch order, stopping behind a modal child.
+    typedef const unsigned char *(__thiscall *ControlIterator)(const void *);
+    const unsigned char *child = ((ControlIterator)0x005507c0)(control);
+    while (child) {
+        if (has_active_text_input(child)) return TRUE;
+        if (child[0x68]) break;
+        child = ((ControlIterator)0x005507b0)(child);
+    }
+    return FALSE;
+}
+
 enum { GROUP_FIRST_KEY = 2, GROUP_COUNT = 10, GROUP_DOUBLE_TAP_MS = 350 };
 static void *group_province;
 static unsigned group_last_key;
@@ -995,6 +1068,10 @@ __declspec(dllexport) void __cdecl TheocracyKeyEvent(unsigned *event, const void
     const unsigned char *state = engine;
     void *manager = *(void * const *)(state + 0x22);
     if (!manager || (state[0xaa] & 7)) return;
+    // Input dispatch starts at the manager's active UI root. Some editors
+    // use a separate screen, so the gameplay modal flag alone misses them.
+    if (has_active_text_input(*(const unsigned char *const *)
+                              ((const unsigned char *)manager + 0x14))) return;
     unsigned context = has_modal(engine) ? DIALOG :
                        (shared->title_active ? TITLE_MENU : GAMEPLAY);
     // Province modes also carry a palette pointer here. That must not
@@ -1201,6 +1278,13 @@ static void __thiscall options_draw(void *panel, void *surface,
     ((PanelDraw)0x004c7420)(panel, surface, origin, clip);
     GameDrawText draw = (GameDrawText)0x0054c750;
     void *font = (void *)0x00612a88;
+    char music_label[32];
+    snprintf(music_label, sizeof music_label, "Music Volume: %u%%", draft_music_volume);
+    draw(surface, font, music_label, origin->x + 39, origin->y + MUSIC_SLIDER_Y - 15, clip, 0);
+    const char *low = ((LocalizedText)0x00401cc0)((void *)0x006a3988);
+    const char *high = ((LocalizedText)0x00401cc0)((void *)0x006a3880);
+    draw(surface, font, low, origin->x + 39, origin->y + MUSIC_SLIDER_Y, clip, 0);
+    draw(surface, font, high, origin->x + 177, origin->y + MUSIC_SLIDER_Y, clip, 0);
     LONG value = ((ReadSlider)0x00486630)(mouse_slider);
     snprintf(mouse_label, sizeof mouse_label, "Mouse Speed: %ld%%", value);
     draw(surface, font, mouse_label, origin->x + 39, origin->y + MOUSE_SLIDER_Y - 15, clip, 0);
@@ -1221,11 +1305,18 @@ static void * __thiscall destroy_options(void *panel, unsigned flags) {
     ((GameMethod)0x00450a50)(mouse_slider);
     ((GameMethod)0x005511a0)(skip_gem);
     *(void **)panel = (void *)0x0058796c;
+    apply_music_volume(music_volume);
     options_panel = NULL;
     return ((PanelDtor)0x004c7dd0)(panel, flags);
 }
 
+static unsigned read_music_slider(void *panel) {
+    unsigned value = ((ReadSlider)0x00486630)((unsigned char *)panel + 0x3ef);
+    return (value * 100u + 127u) / 255u;
+}
+
 static BOOL commit_options(void *panel) {
+    draft_music_volume = read_music_slider(panel);
     draft_mouse = ((ReadSlider)0x00486630)(mouse_slider);
     if (save_options() && save_bindings()) return TRUE;
     controls_notice = "Could not save settings";
@@ -1284,10 +1375,18 @@ static void __thiscall options_event(void *panel, const GameEvent *event) {
         ((GameMethod)0x0054eec0)(panel);
         return;
     }
+    if (!controls_page && event->control == (unsigned char *)panel + 0x3ef) {
+        unsigned value = (unsigned)(UINT_PTR)event->argument & 0xffffu;
+        draft_music_volume = (min(value, 255u) * 100u + 127u) / 255u;
+        apply_music_volume(draft_music_volume);
+        ((GameMethod)0x0054eec0)(panel);
+        return;
+    }
     if (command <= 6) {
         if (command == 0 && !commit_options(panel)) return;
         void *previous = use_title_scroll_settings();
         ((PanelEvent)0x004c7010)(panel, event);
+        if (command == 6) apply_music_volume(draft_music_volume);
         *camera_settings = previous;
         return;
     }
@@ -1301,6 +1400,7 @@ static void attach_options(void *panel) {
     options_panel = panel;
     WCHAR path[MAX_PATH];
     draft_mouse = shared->mouse_percent;
+    draft_music_volume = music_volume;
     draft_frame_rate = frame_rate;
     draft_wide_viewport = wide_viewport;
     draft_prophecy_overlay = prophecy_overlay_enabled;
@@ -1322,6 +1422,16 @@ static void attach_options(void *panel) {
 
     GameRect *cd_tracks = (GameRect *)((unsigned char *)panel + 0x156 + 0x28);
     cd_tracks->top = CD_TRACKS_Y;
+    unsigned char *stock = panel;
+    GameRect *ambient_bounds = (GameRect *)(stock + 0x35c + 0x28);
+    GameRect *scroll_bounds = (GameRect *)(stock + 0x236 + 0x28);
+    unsigned char *music_slider = stock + 0x3ef;
+    GameRect *music_bounds = (GameRect *)(music_slider + 0x28);
+    ambient_bounds->top = AMBIENT_SLIDER_Y;
+    scroll_bounds->top = SCROLL_SLIDER_Y;
+    music_bounds->top = MUSIC_SLIDER_Y;
+    ((SetValue)0x00450e00)(music_slider, (draft_music_volume * 255u + 50u) / 100u);
+    ((SetPointer)0x0044bed0)(panel, music_slider);
     GamePoint gem_position = {38, SKIP_VIDEOS_Y};
     ((GemCtor)0x005509a0)(skip_gem, &gem_position,
         (void *)0x006a3af0, (void *)0x006a38c8, 1, 0, 1, SKIP_VIDEOS, 0);
@@ -1395,6 +1505,12 @@ __declspec(dllexport) void __cdecl TheocracyMenuAction(
     ((MeasureText)0x004ad680)(&size, font, "Options");
     bounds.width = size.x;
     register_button(screen, options_control, &bounds, font, "Options", 12);
+    /* Apply saved audio on entry, even if the player never opens Options. */
+    if (*(void **)0x006c0458 && *(void **)0x006bd8c0) {
+        void *previous = use_title_scroll_settings();
+        ((GameMethod)0x0047e430)(*camera_settings);
+        *camera_settings = previous;
+    }
     shared->title_active = 1;
 }
 

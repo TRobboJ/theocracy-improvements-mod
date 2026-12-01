@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6
+
+- Added a dedicated Music Volume slider below SoundFX. It adjusts CD track volume immediately and remembers the setting independently of the CD Tracks toggle.
+- Apply saved SoundFX and Ambient levels when the title screen starts, so opening the game no longer starts those channels at maximum volume.
+- Fixed remapped keys being intercepted in native text fields such as save names. Gameplay shortcuts still use the configured bindings.
+
 ## 0.2.5
 
 - Moving units and commander formations hand off replacement move and attack orders at the next stride when the new route is ready.
