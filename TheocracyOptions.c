@@ -323,6 +323,327 @@ static unsigned char __thiscall check_world_pointer_bounds(void *, const GamePoi
 #include "CoordinatedAttack.h"
 #include "ProphecyVictory.h"
 
+typedef struct {
+    unsigned char *unit;
+    unsigned next_order;
+} OrderHandoff;
+
+static OrderHandoff order_handoffs[65536];
+static const void *handoff_province;
+static const void *handoff_session;
+
+static void refresh_order_handoff_context(void) {
+    const void *province = *(const void **)0x006a42a8;
+    const void *session = *(const void **)0x00610664;
+    if (province != handoff_province || session != handoff_session) {
+        memset(order_handoffs, 0, sizeof order_handoffs);
+        handoff_province = province;
+        handoff_session = session;
+    }
+}
+
+/* The unit update reaches this call only at an animation boundary.
+   Record replacements while the previous stride is still identifiable. */
+static void __thiscall record_order_handoff(unsigned char *unit, unsigned animation) {
+    refresh_order_handoff_context();
+    OrderHandoff *handoff = &order_handoffs[attack_unit_id(unit)];
+    unsigned pending = attack_dword(unit + 0x96);
+    if (pending != 0) {
+        unsigned previous = attack_dword(unit + 0xfa);
+        if (attack_dword(unit + 0x10f) == 1 && (previous == 0 || previous == 4) &&
+            (pending == 1 || pending == 7) &&
+            !((GovernorPointer)0x00407840)(unit) &&
+            (pending == 1 || !((GovernorPointer)0x00429710)(unit))) {
+            *handoff = (OrderHandoff){unit, pending == 1 ? 0 : 4};
+        } else {
+            handoff->unit = NULL;
+        }
+    }
+    ((void (__thiscall *)(void *, unsigned))0x0049a340)(unit, animation);
+}
+
+/* A linked walker may still be finishing its own animation when the
+   commander receives a new route. Its old facing is needed until then. */
+static BOOL align_replacement_walkers(unsigned char *leader, unsigned char direction) {
+    GovernorPointer first = (GovernorPointer)0x00429710;
+    GovernorPointer next = (GovernorPointer)0x004186f0;
+    unsigned char *ready[ATTACK_MEMBERS];
+    unsigned count = 0;
+    for (unsigned char *walker = first(leader); walker; walker = next(walker)) {
+        unsigned state = attack_dword(walker + 0xfe);
+        if (attack_dword(walker + 0xfa) != 10 || (state >= 4 && state <= 7) ||
+            !((AttackPredicate)0x0049bdc0)(walker))
+            continue;
+        if (walker[0xef] == direction)
+            continue;
+        if (count == ATTACK_MEMBERS || attack_dword(walker + 0x96) ||
+            attack_dword(walker + 0x10f) != 0 || walker[0xc2] || walker[0xc3])
+            return FALSE;
+        ready[count++] = walker;
+    }
+    for (unsigned i = 0; i < count; ++i)
+        ready[i][0xef] = direction;
+    return TRUE;
+}
+
+typedef struct { unsigned char *unit; unsigned short id; } DeferredFormation;
+static DeferredFormation deferred_formations[128];
+static unsigned deferred_formation_count;
+static BOOL collecting_formations;
+
+/* Once the replacement path is ready, face its first direction at the
+   boundary. Stock still performs the step, including occupancy checks. */
+static unsigned char __thiscall step_replacement_route(unsigned char *unit) {
+    OrderHandoff *handoff = &order_handoffs[attack_unit_id(unit)];
+    if (handoff->unit == unit) {
+        if (attack_dword(unit + 0xfa) != handoff->next_order) {
+            handoff->unit = NULL;
+        } else if ((unit[0x157] || unit[0x158]) && !unit[0xc2] && !unit[0xc3]) {
+            unsigned char direction = unit[0x142];
+            if (direction == 8)
+                direction = ((AttackPredicate)0x00449550)(unit + 0x149);
+            if (direction < 8) {
+                if (align_replacement_walkers(unit, direction)) {
+                    unit[0xef] = direction;
+                    handoff->unit = NULL;
+                } else if (collecting_formations && handoff->next_order == 0 &&
+                           deferred_formation_count < sizeof deferred_formations /
+                                                      sizeof *deferred_formations) {
+                    deferred_formations[deferred_formation_count++] =
+                        (DeferredFormation){unit, attack_unit_id(unit)};
+                    return 0;
+                }
+            }
+        }
+    }
+    return ((AttackPredicate)0x0049c310)(unit);
+}
+
+/* Route polling normally waits another update after discovering a ready
+   route. At a replacement boundary, use the ready route on this update. */
+static unsigned __thiscall start_ready_replacement_route(unsigned char *cursor) {
+    unsigned length = ((unsigned (__thiscall *)(const void *))0x004495b0)(cursor);
+    unsigned char *unit = cursor - 0x149;
+    OrderHandoff *handoff = &order_handoffs[attack_unit_id(unit)];
+    if (length && handoff->unit == unit && attack_dword(unit + 0xfa) == handoff->next_order &&
+        attack_dword(unit + 0x13e) == 3)
+        step_replacement_route(unit);
+    return length;
+}
+
+typedef struct { void *bytes; unsigned index, limit; } PreparedRoute;
+typedef struct {
+    PreparedRoute route;
+    unsigned char *unit;
+    const void *province, *session;
+    GamePoint start, destination;
+    unsigned order;
+    unsigned char kind;
+} RoutePrefetch;
+
+/* Cache only owned buffers. Slots never hold pointers into the path queue. */
+static RoutePrefetch route_prefetch[128];
+
+static RoutePrefetch *prefetch_slot(const unsigned char *unit) {
+    return &route_prefetch[attack_unit_id(unit) % (sizeof route_prefetch / sizeof *route_prefetch)];
+}
+
+static BOOL build_prefetched_route(RoutePrefetch *entry, GamePoint start, const GamePoint *target) {
+    const unsigned char *map = *(const void **)0x00610428;
+    typedef unsigned char (__thiscall *InBounds)(const void *, const GamePoint *);
+    if (!map || !((InBounds)0x00431600)(map + 0x40090, target) ||
+        attack_tile_distance(start, *target) > 64)
+        return FALSE;
+
+    ((GameMethod)0x004a3af0)(&entry->route);
+    typedef GamePoint *(__cdecl *ConvertPoint)(GamePoint *, const GamePoint *);
+    typedef unsigned char (__thiscall *Search)(void *, PreparedRoute *, const GamePoint *, const GamePoint *);
+    GamePoint a, b;
+    ((ConvertPoint)0x00432550)(&a, &start);
+    ((ConvertPoint)0x00432550)(&b, target);
+    if (!((Search)0x0052ac50)((void *)0x006bc808, &entry->route, &a, &b)) {
+        ((GameMethod)0x004a3af0)(&entry->route);
+        return FALSE;
+    }
+    entry->kind = 1;
+    if (((unsigned (__thiscall *)(const void *))0x004495b0)(&entry->route) < 16 &&
+        ((Search)0x00529160)((void *)0x006bc7a8, &entry->route, &start, target))
+        entry->kind = 0;
+    return entry->route.bytes != NULL;
+}
+
+static void prepare_order_route(unsigned char *unit, const GamePoint *target, unsigned order, BOOL coordinated) {
+    RoutePrefetch *entry = prefetch_slot(unit);
+    if (entry->unit == unit) {
+        ((GameMethod)0x004a3af0)(&entry->route);
+        entry->unit = NULL;
+    }
+    if (attack_dword(unit + 0x10f) != 1 ||
+        (!coordinated && ((GovernorPointer)0x00407840)(unit)) ||
+        (order != 0 && ((GovernorPointer)0x00429710)(unit)))
+        return;
+    GamePoint start = attack_unit_point(unit);
+    if (!build_prefetched_route(entry, start, target)) return;
+    entry->unit = unit;
+    entry->start = start;
+    entry->destination = *target;
+    entry->order = order;
+    entry->province = *(const void **)0x006a42a8;
+    entry->session = *(const void **)0x00610664;
+    if (coordinated) {
+        refresh_order_handoff_context();
+        order_handoffs[attack_unit_id(unit)] = (OrderHandoff){unit, order};
+    }
+}
+
+static void prepare_coordinated_advance(unsigned char *unit, const GamePoint *target) {
+    prepare_order_route(unit, target, 0, TRUE);
+}
+
+static void __thiscall prepare_move_order(unsigned char *payload, const GamePoint *target, int flags) {
+    ((AttackPayload)0x004a4440)(payload, target, flags);
+    prepare_order_route(payload - 0x96, target, 0, FALSE);
+}
+
+static void __thiscall prepare_attack_order(unsigned char *payload, const unsigned char *target, int flags) {
+    ((AttackPayload)0x004a4530)(payload, target, flags);
+    if (attack_live(target)) {
+        GamePoint point = attack_unit_point(target);
+        prepare_order_route(payload - 0x96, &point, 4, FALSE);
+    }
+}
+
+/* Native TeamWalk can commit one last cell for a linked warrior after
+   the route is prepared. Reuse only when that cell is the first step. */
+static BOOL match_prefetch_start(RoutePrefetch *entry, GamePoint start) {
+    if (start.x == entry->start.x && start.y == entry->start.y)
+        return TRUE;
+    unsigned char direction = ((AttackPredicate)0x00449550)(&entry->route);
+    if (direction >= 8 || !entry->route.index)
+        return FALSE;
+    typedef GamePoint *(__cdecl *Neighbor)(GamePoint *, LONG, LONG, unsigned);
+    GamePoint first;
+    ((Neighbor)0x00431540)(&first, entry->start.x, entry->start.y, direction);
+    if (start.x != first.x || start.y != first.y)
+        return FALSE;
+    ((GameMethod)0x00449570)(&entry->route);
+    return TRUE;
+}
+
+static void __thiscall adopt_prepared_route(unsigned char *unit, LONG x, LONG y) {
+    ((void (__thiscall *)(void *, LONG, LONG))0x0049a870)(unit, x, y);
+    RoutePrefetch *entry = prefetch_slot(unit);
+    GamePoint start = attack_unit_point(unit);
+    GamePoint destination;
+    memcpy(&destination, unit + 0x132, sizeof destination);
+    if (entry->unit != unit || !entry->route.bytes ||
+        entry->province != *(const void **)0x006a42a8 ||
+        entry->session != *(const void **)0x00610664 ||
+        entry->order != attack_dword(unit + 0xfa) ||
+        order_handoffs[attack_unit_id(unit)].unit != unit ||
+        attack_dword(unit + 0x13e) != 1)
+        return;
+    /* The native request has accepted the updated origin and destination.
+       Refresh a stale route within the same update before adopting it. */
+    if ((destination.x != entry->destination.x || destination.y != entry->destination.y ||
+         !match_prefetch_start(entry, start)) &&
+        !build_prefetched_route(entry, start, &destination)) {
+        ((GameMethod)0x004a3af0)(&entry->route);
+        entry->unit = NULL;
+        return;
+    }
+    ((void (__thiscall *)(void *, int))0x0052bee0)(unit + 0x11a, 0);
+    ((GameMethod)0x004a3af0)(unit + 0x149);
+    memcpy(unit + 0x149, &entry->route, sizeof entry->route);
+    memset(&entry->route, 0, sizeof entry->route);
+    entry->unit = NULL;
+    const unsigned ready = 3;
+    memcpy(unit + 0x13e, &ready, sizeof ready);
+    unit[0x142] = 8;
+    unit[0x143] = 0;
+    unit[0x144] = entry->kind;
+    if (entry->order != 0) return;
+    step_replacement_route(unit);
+    if (attack_dword(unit + 0x10f) == 1) {
+        const unsigned following = 0;
+        memcpy(unit + 0xfe, &following, sizeof following);
+    }
+}
+
+static void step_deferred_formation(unsigned char *leader) {
+    GovernorPointer first = (GovernorPointer)0x00429710;
+    GovernorPointer next = (GovernorPointer)0x004186f0;
+    struct { unsigned char *walker; GamePoint tile; } previous[ATTACK_MEMBERS];
+    unsigned count = 0;
+    for (unsigned char *walker = first(leader); walker && count < ATTACK_MEMBERS;
+         walker = next(walker)) {
+        previous[count].walker = walker;
+        previous[count++].tile = attack_unit_point(walker);
+    }
+    step_replacement_route(leader);
+    if (attack_dword(leader + 0x10f) != 1) return;
+    const unsigned following = 0;
+    memcpy(leader + 0xfe, &following, sizeof following);
+
+    const unsigned *table = *(const unsigned **)leader;
+    if (!((AttackPredicate)table[0x90 / 4])(leader)) return;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned char *walker = previous[i].walker;
+        GamePoint position = attack_unit_point(walker);
+        if ((position.x != previous[i].tile.x || position.y != previous[i].tile.y) &&
+            attack_dword(walker + 0x10f) == 0 && attack_dword(walker + 0xfa) == 10 &&
+            attack_dword(walker + 0xfe) == 14 &&
+            ((GovernorPointer)0x00407840)(walker) == leader)
+            /* Native linked-follower branch initializes animation without stepping. */
+            ((void (__thiscall *)(void *, unsigned))0x0049a340)(walker, 1);
+    }
+}
+
+/* Retry after the followers get their normal update, before the next
+   frame is painted. Native TeamWalk still owns the actual placement. */
+static void __thiscall finish_order_handoffs(void *province) {
+    deferred_formation_count = 0;
+    collecting_formations = TRUE;
+    ((GameMethod)0x004d5bf0)(province);
+    collecting_formations = FALSE;
+    if (province != *(void **)0x006a42a8) return;
+    unsigned char *const *registry = (void *)0x006181d8;
+    for (unsigned i = 0; i < deferred_formation_count; ++i) {
+        DeferredFormation entry = deferred_formations[i];
+        unsigned char *unit = entry.unit;
+        if (registry[entry.id] == unit && attack_live(unit) &&
+            order_handoffs[entry.id].unit == unit &&
+            !attack_dword(unit + 0x96) && attack_dword(unit + 0xfa) == 0 &&
+            attack_dword(unit + 0x10f) == 0) {
+            step_deferred_formation(unit);
+        }
+    }
+}
+
+static void install_order_handoff(void) {
+    if (realm_redirect(0x0049da9f, 0x0049a340, record_order_handoff)) {
+        realm_redirect(0x004f9075, 0x004d5bf0, finish_order_handoffs);
+        realm_redirect(0x004a195d, 0x004a4440, prepare_move_order);
+        realm_redirect(0x004a1b15, 0x004a4530, prepare_attack_order);
+        realm_redirect(0x0049dca1, 0x0049a870, adopt_prepared_route);
+        realm_redirect(0x0049d0f9, 0x0049a870, adopt_prepared_route);
+        realm_redirect(0x0049d18a, 0x0049c310, step_replacement_route);
+        realm_redirect(0x0049dc69, 0x004495b0, start_ready_replacement_route);
+        realm_redirect(0x0049dcf3, 0x0049c310, step_replacement_route);
+        realm_redirect(0x0049dd09, 0x0049c310, step_replacement_route);
+        realm_redirect(0x0049e799, 0x004495b0, start_ready_replacement_route);
+        realm_redirect(0x0049e7c3, 0x0049c310, step_replacement_route);
+    }
+}
+
+/* The Commander combat event opens its briefing after this automatic
+   focus call. Leave the briefing and the bottom-bar focus action intact. */
+static void __thiscall skip_automatic_combat_focus(void *province, LONG x, LONG y) {
+    (void)province;
+    (void)x;
+    (void)y;
+}
+
 __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     WCHAR path[MAX_PATH];
     if (!get_mod_path(path, L"Options.ini")) return 0;
@@ -334,6 +655,8 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     install_display_border();
     install_prophecy_overlay();
     install_coordinated_attack();
+    install_order_handoff();
+    realm_redirect(0x00460157, 0x004dd170, skip_automatic_combat_focus);
     install_prophecy_victory();
 
     return GetPrivateProfileIntW(L"Options", L"SkipOpeningVideos", 0, path) == 1;
@@ -1399,6 +1722,7 @@ __declspec(dllexport) void __cdecl TheocracyZoomDraw(
 static unsigned char *probe_ui;
 static unsigned char *probe_province;
 static BOOL probe_skip_stock_present;
+static BOOL probe_presented_since_stock;
 static volatile BOOL frame_cursor_owned;
 static GamePoint probe_previous, probe_current;
 static LONGLONG probe_snapshot_time, probe_next_present, probe_render_budget;
@@ -1473,6 +1797,7 @@ __declspec(dllexport) void __cdecl TheocracyProbePresent(unsigned char *ui) {
         frame_cursor_owned = FALSE;
         probe_next_present = 0;
         probe_render_budget = 0;
+        probe_presented_since_stock = FALSE;
         probe_province = active ? province : NULL;
         probe_ui = active ? ui : NULL;
         if (active) probe_current = *(GamePoint *)(province + 0x40da7);
@@ -1482,7 +1807,9 @@ __declspec(dllexport) void __cdecl TheocracyProbePresent(unsigned char *ui) {
         probe_current = *(GamePoint *)(province + 0x40da7);
         probe_snapshot_time = probe_clock();
     }
-    probe_skip_stock_present = active && probe_next_present != 0;
+    /* Suppress the stock flip only if an extra frame was actually presented. */
+    probe_skip_stock_present = active && probe_presented_since_stock;
+    probe_presented_since_stock = FALSE;
     if (!probe_skip_stock_present) probe_visible_province = NULL;
     ((GameMethod)0x0054f3e0)(ui);
     probe_skip_stock_present = FALSE;
@@ -1563,6 +1890,7 @@ __declspec(dllexport) void __cdecl TheocracyProbeWait(unsigned microseconds) {
         *camera = original;
         probe_rendering = FALSE;
         present_with_cursor(*(void **)0x006c030c, graphics);
+        probe_presented_since_stock = TRUE;
         *drawing_frame = previous_drawing_frame;
         probe_visible_province = province;
         ++probe_metrics->submitted;

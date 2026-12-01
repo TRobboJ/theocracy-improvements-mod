@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- Moving units and commander formations hand off replacement move and attack orders at the next stride when the new route is ready.
+- Fighting no longer moves the camera automatically in The Commander. The Units Fighting button still jumps to the fight.
+- Fixed a frozen display after minimizing and restoring during high-FPS gameplay in widescreen.
+
 ## 0.2.4
 
 - Fixed a crash when switching to Bird's Eye View in The Revolt.

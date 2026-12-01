@@ -144,6 +144,13 @@ static const unsigned char *closest_march_enemy(const unsigned char *unit, unsig
     return best;
 }
 
+static void prepare_coordinated_advance(unsigned char *, const GamePoint *);
+
+static GamePoint march_destination(const MarchGroup *group, const MarchMember *member) {
+    return (GamePoint){max(0, group->objective.x + member->offset.x),
+                       max(0, group->objective.y + member->offset.y)};
+}
+
 static void __thiscall dispatch_march_attack(unsigned char *leader, const unsigned char *target,
                                              int attack_flag, int formation_flag) {
     AttackOrder stock = (AttackOrder)0x004a1ab0;
@@ -192,6 +199,11 @@ static void __thiscall dispatch_march_attack(unsigned char *leader, const unsign
         march_membership[id] = index + 1;
         ((GameMethod)0x004a3070)(child + 0x96);
     }
+    for (unsigned i = 0; i < group->count; ++i) {
+        MarchMember *member = &group->members[i];
+        GamePoint destination = march_destination(group, member);
+        prepare_coordinated_advance(member->unit, &destination);
+    }
 }
 
 static void __thiscall update_march_order(unsigned char *unit) {
@@ -236,8 +248,7 @@ static void __thiscall update_march_order(unsigned char *unit) {
             if (enemy && enemy != current) {
                 ((AttackPayload)0x004a4530)(unit + 0x96, enemy, group->attack_flag);
             } else if (!enemy) {
-                GamePoint destination = {max(0, group->objective.x + member->offset.x),
-                                         max(0, group->objective.y + member->offset.y)};
+                GamePoint destination = march_destination(group, member);
                 GamePoint previous;
                 memcpy(&previous, unit + 0x15d, sizeof previous);
                 unsigned state = attack_dword(unit + 0xfa);
