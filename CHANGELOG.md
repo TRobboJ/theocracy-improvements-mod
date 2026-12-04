@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7
+
+- Fixed a dead zone in widescreen Prophecy Realm View that blocked province entry and caravan clicks on the left side of the map.
+- Fixed the “Too small map” crash when switching to Bird’s Eye View in The Hero with Wide Viewport enabled.
+- Units that reach their assigned tiles early on a single-player group move temporarily hold position while the others finish. They can fire at targets in range, and new orders still take precedence.
+
 ## 0.2.6
 
 - Added a dedicated Music Volume slider below SoundFX. It adjusts CD track volume immediately and remembers the setting independently of the CD Tracks toggle.

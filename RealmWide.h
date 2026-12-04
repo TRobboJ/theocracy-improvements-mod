@@ -172,6 +172,17 @@ static void *__thiscall create_wide_realm_map(void *map, GameRect rect) {
     return ((MapConstructor)0x0051fdf0)(map, rect);
 }
 
+static unsigned char __thiscall realm_map_click_inside(const GameRect *bounds,
+                                                       const GamePoint *pointer) {
+    typedef unsigned char (__thiscall *Contains)(const GameRect *, const GamePoint *);
+    Contains contains = (Contains)0x0044d940;
+    if (!realm_wide_width) return contains(bounds, pointer);
+    // The event supplies a map-local pointer. The wide map's control
+    // rectangle is positioned at the center of the full display.
+    const GameRect local = {0, 0, bounds->width, bounds->height};
+    return contains(&local, pointer);
+}
+
 static void *__thiscall create_wide_realm_hud(void *hud, const GameRect *rect) {
     typedef void *(__thiscall *HudConstructor)(void *, const GameRect *);
     void *result = ((HudConstructor)0x0051c000)(hud, rect);
@@ -447,6 +458,7 @@ static void install_wide_realm(void) {
     realm_redirect(0x004dd11c, 0x00471fb0, attach_centered_wide_dialog);
     realm_redirect(0x0051c691, 0x00471fb0, attach_centered_wide_dialog);
     realm_redirect(0x00479475, 0x00471fb0, attach_centered_wide_dialog);
+    realm_redirect(0x005215e3, 0x0044d940, realm_map_click_inside);
     if (realm_redirect(0x0051fab5, 0x0051fdf0, create_wide_realm_map) &&
         realm_redirect(0x0051fa34, 0x0051c000, create_wide_realm_hud))
         realm_redirect(0x00494afc, 0x0051f9c0, run_wide_realm);

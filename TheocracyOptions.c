@@ -324,6 +324,7 @@ static unsigned char __thiscall check_world_pointer_bounds(void *, const GamePoi
 #include "DisplayBorder.h"
 #include "ProphecyMap.h"
 #include "CoordinatedAttack.h"
+#include "GroupMoveHold.h"
 #include "ProphecyVictory.h"
 
 typedef struct {
@@ -505,6 +506,7 @@ static void prepare_coordinated_advance(unsigned char *unit, const GamePoint *ta
 
 static void __thiscall prepare_move_order(unsigned char *payload, const GamePoint *target, int flags) {
     ((AttackPayload)0x004a4440)(payload, target, flags);
+    capture_move_member(payload - 0x96, target);
     prepare_order_route(payload - 0x96, target, 0, FALSE);
 }
 
@@ -605,6 +607,8 @@ static void step_deferred_formation(unsigned char *leader) {
 /* Retry after the followers get their normal update, before the next
    frame is painted. Native TeamWalk still owns the actual placement. */
 static void __thiscall finish_order_handoffs(void *province) {
+    if (province == *(void **)0x006a42a8)
+        update_move_batches();
     deferred_formation_count = 0;
     collecting_formations = TRUE;
     ((GameMethod)0x004d5bf0)(province);
@@ -636,6 +640,7 @@ static void install_order_handoff(void) {
         realm_redirect(0x0049dd09, 0x0049c310, step_replacement_route);
         realm_redirect(0x0049e799, 0x004495b0, start_ready_replacement_route);
         realm_redirect(0x0049e7c3, 0x0049c310, step_replacement_route);
+        install_group_move_hold();
     }
 }
 
@@ -645,6 +650,20 @@ static void __thiscall skip_automatic_combat_focus(void *province, LONG x, LONG 
     (void)province;
     (void)x;
     (void)y;
+}
+
+static void __thiscall bound_birds_eye_camera(unsigned char *province) {
+    unsigned char *viewport = *(void **)(province + 0x40daf);
+    if (!viewport) return;
+    GamePoint *span = (void *)(viewport + 0x30);
+    const GamePoint original = *span;
+    const GamePoint *map = (const void *)(province + 0x40057);
+    // Stock rejects a negative camera origin if Bird's Eye sees a map
+    // smaller than its viewport. Bound the camera to the map itself.
+    if (map->x > 0 && span->x > map->x) span->x = map->x;
+    if (map->y > 0 && span->y > map->y) span->y = map->y;
+    ((GameMethod)0x004d5040)(province);
+    *span = original;
 }
 
 static void apply_music_volume(unsigned percent) {
@@ -705,6 +724,9 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     install_prophecy_overlay();
     install_coordinated_attack();
     install_order_handoff();
+    static const unsigned camera_bounds_calls[] = {0x004d4e3c, 0x004dd34b, 0x004dd591};
+    for (size_t i = 0; i < ARRAYSIZE(camera_bounds_calls); ++i)
+        realm_redirect(camera_bounds_calls[i], 0x004d5040, bound_birds_eye_camera);
     realm_redirect(0x00460157, 0x004dd170, skip_automatic_combat_focus);
     install_prophecy_victory();
 
