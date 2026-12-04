@@ -69,11 +69,18 @@
 
 ## TODO
 
-### Follow up on the reported in-game audio reset
+### Fix audio volume resetting on screen changes
 
-The title-screen startup reset is fixed. The exact in-game transition from
-the player report remains unknown. The tested Chronicle view changes, side
-panel, and Game Settings preserved the saved SoundFX and Ambient levels.
+A player reports that the game resets its audio to maximum whenever they
+switch screens. Identify the affected transitions, reproduce the reset
+with SoundFX and Ambient set below maximum, and trace where the selected
+levels are overwritten. Fix the affected paths and verify both settings
+remain consistent before and after each transition.
+
+The title-screen startup reset was fixed separately. Previous harness
+checks found that Chronicle view changes, the side panel, and Game
+Settings preserved both levels. The reported transition remains unknown.
+
 
 ### Add a priest auto-cast toggle
 
