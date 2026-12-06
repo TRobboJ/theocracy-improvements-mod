@@ -14,25 +14,21 @@ static void __thiscall choose_prophecy_ending(void *panel, void *const *notifica
         ((SetPointer)0x004730c0)(panel, notification);
 }
 
-static void __cdecl show_prophecy_ending_choice(void) {
+static unsigned show_realm_ending_prompt(const char *message) {
     typedef void *(__thiscall *ConstructConfirmation)(void *, const char *, int, int, void *);
     typedef void (__thiscall *AttachConfirmation)(void *, void *, int);
     typedef void *(__thiscall *PopDisplayEvent)(void *, void *);
     typedef void (__thiscall *DeleteControl)(void *, int);
     typedef void (__cdecl *DeleteEvent)(void *);
-    void (__cdecl *show_stock_ending)(void) = (void *)0x00494900;
     unsigned char *engine = *(void **)0x006c030c;
     void *mode = NULL;
     if (engine)
         memcpy(&mode, engine + 0x22, sizeof mode);
-    if (!realm_stock_prophecy() || !mode || mode != *(void **)0x00612d84) {
-        show_stock_ending();
-        return;
-    }
+    if (!realm_stock_prophecy() || !mode || mode != *(void **)0x00612d84) return 0;
 
     unsigned char storage[0x2ad] __attribute__((aligned(4)));
     unsigned char *panel = ((ConstructConfirmation)0x00472ea0)(
-        storage, "You have defeated the Spanish.", 0, 0, NULL);
+        storage, message, 0, 0, NULL);
     const unsigned *stock_table = *(const unsigned **)panel;
     unsigned table[6];
     memcpy(table, stock_table, sizeof table);
@@ -58,16 +54,55 @@ static void __cdecl show_prophecy_ending_choice(void) {
     }
     *(const unsigned **)panel = stock_table;
     ((DeleteControl)stock_table[0])(panel, 0);
-    if (prophecy_victory_choice == VICTORY_CONTINUE)
-        continued_prophecy_realm = *(void **)0x006115e8;
-    else
-        show_stock_ending();
+    return prophecy_victory_choice;
 }
 
+static void __cdecl show_prophecy_ending_choice(void) {
+    if (show_realm_ending_prompt("You have defeated the Spanish.") == VICTORY_CONTINUE)
+        continued_prophecy_realm = *(void **)0x006115e8;
+    else
+        ((void (__cdecl *)(void))0x00494900)();
+}
+
+#ifdef THEOCRACY_CAMPAIGN_PREVIEW
+static BOOL scheduled_spanish_victory_pending(const unsigned char *realm) {
+    if (!campaign_active_invasion.landfall_count) return FALSE;
+    const unsigned char *handler = *(const void *const *)(realm + 0x1f33f);
+    const unsigned char *timers = handler ? *(const void *const *)(handler + 8) : NULL;
+    const unsigned char *first = timers ? *(const void *const *)(timers + 8) : NULL;
+    if (!first || !first[0x19]) return TRUE;
+    unsigned count = ((unsigned (__thiscall *)(const void *))0x0056c260)(realm + 0x1f343);
+    for (unsigned i = 0; i < count; ++i) {
+        const void *unit = ((const void *(__thiscall *)(const void *, unsigned))0x005279b0)(realm + 0x1f343, i);
+        if (unit && ((unsigned char (__thiscall *)(const void *))0x005256d0)(unit) == 6)
+            return TRUE;
+    }
+    return FALSE;
+}
+#endif
+
 static void __thiscall check_prophecy_outcome(unsigned char *realm) {
-    ((GameMethod)0x00519020)(realm);
-    if (continued_prophecy_realm != realm)
+    unsigned count;
+#ifdef THEOCRACY_CAMPAIGN_PREVIEW
+    unsigned threshold = 2 * *(const unsigned *)0x005d8190;
+    memcpy(&count, realm + 0x7f4, sizeof count);
+    if (count == threshold && scheduled_spanish_victory_pending(realm)) {
+        // Keep other stock outcomes available while the Spanish victory condition is premature.
+        unsigned waiting = threshold + 1;
+        memcpy(realm + 0x7f4, &waiting, sizeof waiting);
+        ((GameMethod)0x00519020)(realm);
+        if (*(void **)0x006115e8 == realm) memcpy(realm + 0x7f4, &count, sizeof count);
+    } else
+#endif
+    {
+        ((GameMethod)0x00519020)(realm);
+    }
+    if (continued_prophecy_realm != realm) {
+#ifdef THEOCRACY_CAMPAIGN_PREVIEW
+        check_campaign_victory(realm);
+#endif
         return;
+    }
     continued_prophecy_realm = NULL;
     if (*(void **)0x006115e8 != realm)
         return;
@@ -75,7 +110,6 @@ static void __thiscall check_prophecy_outcome(unsigned char *realm) {
     /* Stock victory leaves the simulation gate closed. Advance the saved
        counter past its exact victory value so the restored gate can keep
        time running without replaying the ending after a save and load. */
-    unsigned count;
     memcpy(&count, realm + 0x7f4, sizeof count);
     ++count;
     memcpy(realm + 0x7f4, &count, sizeof count);

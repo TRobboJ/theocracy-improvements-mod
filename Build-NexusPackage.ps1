@@ -22,8 +22,8 @@ $mod = Join-Path $stage 'Theocracy Improvements Mod'
 [IO.Directory]::CreateDirectory($mod) | Out-Null
 try {
     $dll = Join-Path $stage 'TheocracyOptions.dll'
-    & $Zig cc -target x86-windows-gnu -O2 -Wall -shared (Join-Path $PSScriptRoot 'TheocracyOptions.c') `
-        -o $dll -luser32
+    & $Zig cc -target x86-windows-gnu -O2 -Wall -DTHEOCRACY_CAMPAIGN_PREVIEW -shared (Join-Path $PSScriptRoot 'TheocracyOptions.c') `
+        -o $dll -luser32 -lbcrypt
     if ($LASTEXITCODE -ne 0) { throw "Zig failed with exit code $LASTEXITCODE." }
     Copy-Item -LiteralPath $dll -Destination $mod
 

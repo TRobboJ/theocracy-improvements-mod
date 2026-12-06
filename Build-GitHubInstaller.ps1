@@ -18,7 +18,7 @@ $stage = Join-Path $directory ('.installer-' + [guid]::NewGuid().ToString('N'))
 try {
     $dll = Join-Path $stage 'TheocracyOptions.dll'
     $setup = Join-Path $stage 'Setup.exe'
-    & $Zig cc -target x86-windows-gnu -O2 -Wall -shared (Join-Path $PSScriptRoot 'TheocracyOptions.c') -o $dll -luser32
+    & $Zig cc -target x86-windows-gnu -O2 -Wall -DTHEOCRACY_CAMPAIGN_PREVIEW -shared (Join-Path $PSScriptRoot 'TheocracyOptions.c') -o $dll -luser32 -lbcrypt
     if ($LASTEXITCODE -ne 0) { throw "Mod compilation failed with exit code $LASTEXITCODE." }
     & (Join-Path $PSScriptRoot 'Build-WindowsInstaller.ps1') -StockExe $StockExe `
         -ModDll $dll -Stage $stage -Zig $Zig -StandaloneOutput $setup

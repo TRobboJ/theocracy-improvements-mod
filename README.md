@@ -4,6 +4,9 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
 
 ## Improvements
 
+- **Custom Campaigns.** Copy Prophecy or start fresh, set up the Realm and its provinces, and share editable campaign JSON. See the [Campaign Creator guide](CAMPAIGN-CREATOR.md).
+- **Peaceful province visibility.** Fog lifts in player-owned provinces outside battle in Prophecy and custom campaigns.
+
 - **Continue after defeating the Spanish.** After Prophecy's closing movie,
   choose **Continue** to return to Realm View and keep playing, or **Exit**
   to see the original credits. You can save and reload after continuing.

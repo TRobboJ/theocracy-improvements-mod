@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Added the Custom Campaigns editor. Copy Prophecy or start fresh, edit Realm and Province settings, and publish campaigns with separate saves.
+- Import and export editable campaign JSON, including roads, diplomacy, starting rosters, buildings, stockpiles, missions, and Spanish landfalls.
+- Added province roster clearing, improved tribe removal, and refreshed Realm colors immediately after ownership changes.
+- Added Silversand road connections and stabilized the Spanish invasion settings dialogs.
+- Peaceful player-owned provinces are fully visible in Prophecy and custom campaigns. Battles use normal fog of war.
+- Added selectable Governor Training Only mode and fixed jewelry workshop production.
+
 ## 0.2.7
 
 - Fixed a dead zone in widescreen Prophecy Realm View that blocked province entry and caravan clicks on the left side of the map.
