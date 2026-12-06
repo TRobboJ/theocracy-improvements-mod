@@ -18,15 +18,27 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
   of the original camera distance while keeping the HUD at its usual size.
 - **Higher frame-rate options.** Choose Original, 30 FPS, 60 FPS, or
   144 FPS. Extra world draws run separately from simulation ticks.
+- **Clear visibility at home.** In Prophecy and custom campaigns, fog lifts
+  in peaceful provinces you own. Attacking and defending use normal fog.
+- **Prophecy Realm map overlay.** Turn on **Prophecy Overlay** in Game
+  Settings to show the legend, province icons, and hover details. It
+  defaults to off. When enabled, see Gold, Jewels, and Stone across the
+  whole map. Generic badges identify mission provinces from the start. The
+  Jewels icon shows a local jade supply for jewelry production. Hover
+  over a province you own for details and known remaining reserves.
+  Mission names appear after the campaign reveals them.
 
-## Work in progress
-
-- **Wide Viewport.** The optional setting widens the province view and
-  adds a floating HUD for navigation, date, gold, and mana. The tiled
-  bottom bar spans the view and the Space menu opens at the far right.
-  Turn Wide Viewport off for the original HUD layout.
+- **Wide Viewport.** The optional setting widens both province gameplay
+  and the Prophecy Realm map. Province View uses a floating HUD and
+  anchors the Space menu at the far right. Realm View keeps the parchment
+  and province markers at their original proportions and extends the
+  stone background, top controls, and bottom status bar across the screen.
 
 ## Bugs fixed
+
+- **Jewelry workshops produce nothing without a jeweler.** Assigned slaves
+  can now craft jewelry when the workshop has the required materials. Monthly
+  Production uses the same staffing and material limits as the workshop.
 
 - **Governor takes workers from production to fill training slots.**
   Automatic training now recruits eligible free slaves and waits when
@@ -38,16 +50,18 @@ Theocracy Improvements Mod extends the Steam Windows release of Theocracy.
   prevents the confirmed province list count overflow by removing
   verified duplicate groups after a successful save. A Windows harness
   run completed 54 consecutive native writes, reloaded the final save,
-  and confirmed that the campaign calendar advanced. The fix prevents
-  new overflows. An already corrupted save may still fail to load.
+  and confirmed that the campaign calendar advanced.
 
 - **Fields of Life crashing after a failed scout.** Battle setup now
   assigns the defending province owner the AI slot in the confirmed
   two-tribe case. The Windows harness verified armed entry both before
   and after the failed scout and reproduced the stock follow-up crash.
 
-See [IMPROVEMENTS.md](IMPROVEMENTS.md) for work in progress and reported
-bugs still under investigation.
+See [IMPROVEMENTS.md](IMPROVEMENTS.md) for verification results and the
+remaining backlog.
+
+See the [Campaign Creator preview guide](CAMPAIGN-CREATOR.md) for authoring
+controls and the custom campaign save workflow.
 
 ## Install on Windows
 
@@ -61,7 +75,7 @@ bugs still under investigation.
 ```powershell
 New-Item -ItemType Directory -Force build | Out-Null
 zig cc -target x86-windows-gnu -O2 -Wall -shared TheocracyOptions.c -o build/TheocracyOptions.dll -luser32
-Copy-Item Build-OptionsMod.ps1, Install-OptionsMod.ps1, New-ControlsBackground.ps1 build
+Copy-Item Build-OptionsMod.ps1, Install-OptionsMod.ps1, New-ControlsBackground.ps1, ProphecyMap.ini build
 Copy-Item keybinds.example.cfg build/keybinds.cfg
 ```
 
@@ -95,10 +109,27 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File '.\Theocracy Improvements Mod\Inst
 ## Try the experimental Wide Viewport
 
 To use Wide Viewport, turn it on under Game Settings, press OK, and
-restart the game. Province gameplay uses the wider canvas. The side
-panel opened with Space anchors to its far-right edge.
+restart the game. Turn it off and restart to restore the stock 4:3 layout.
 
 ## Development
+
+The Prophecy Realm View overlay loads its stock data from `ProphecyMap.ini`.
+For a personal layout adjustment, create `ProphecyMapOffsets.ini` beside
+it with a `[ProvinceMarkerOffsets]` section and a line such as
+`25=4,-36`. The two numbers are logical X and Y offsets relative to the
+native province marker. Restart Theocracy after editing the file. The
+province ID list is annotated in the bundled configuration.
+
+To prepare a Nexus Mods upload, update [VERSION](VERSION) and
+[CHANGELOG.md](CHANGELOG.md), then run from the repository root with Zig
+on your PATH.
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./Build-NexusPackage.ps1
+```
+
+The versioned ZIP in `build` includes the compiled DLL, installer, and
+player instructions. Upload it as the main file for manual installation.
 
 The separate Theocracy harness stages an isolated copy with
 `--package <path-to-build>`. See [PACKAGING.md](PACKAGING.md) for the

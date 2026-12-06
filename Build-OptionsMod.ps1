@@ -159,22 +159,138 @@ $code.AddRange([byte[]]$stock[0x0ae030..0x0ae035])
 Install-Hook 0x0ae030 6 0x100 $code
 
 $code = [Collections.Generic.List[byte]]::new()
-# cmp ax,12; jne stock range check; invoke the handler and keep the menu open.
-$code.AddRange([byte[]](0x66,0x83,0xF8,0x0C,0x75,0x1A,0x9C,0x60,
-    0x6A,0,0x6A,0,0x6A,0,0x6A,1,0xFF,0x15))
+# Commands 12 through 48 are reserved for mod title controls. Pass their
+# original IDs to the DLL. A nonzero result is a stock menu selection
+# returned through the normal title teardown, as when the player clicks Load.
+$titleDispatchStub = 0x460
+$titleLoadStub = 0x4b0
+$code.AddRange([byte[]](0x66,0x83,0xF8,0x0C,0x72,0))
+$belowModCommands = $code.Count - 1
+$code.AddRange([byte[]](0x66,0x83,0xF8,0x30,0x77,0))
+$aboveModCommands = $code.Count - 1
+$code.AddRange([byte[]](0x9C,0x60,0x0F,0xB7,0xC0,
+    0x6A,0,0x6A,0,0x6A,0,0x50,0xFF,0x15))
 $code.AddRange($menuIat)
-$code.AddRange([byte[]](0x83,0xC4,0x10,0x61,0x9D,0xE9))
-$code.AddRange([BitConverter]::GetBytes([int](0x0ae150 - ($rva + 0x140 + $code.Count + 4))))
+$code.AddRange([byte[]](0x83,0xC4,0x10,0x85,0xC0,0x74,0))
+$keepTitleOpen = $code.Count - 1
+# Replace pushad's saved EDI with the selection returned by the DLL.
+$code.AddRange([byte[]](0x89,0x04,0x24,0x61,0x9D,0xE9))
+$code.AddRange([BitConverter]::GetBytes([int](0x0ae19c - ($rva + $titleDispatchStub + $code.Count + 4))))
+$code[$keepTitleOpen] = [byte]($code.Count - $keepTitleOpen - 1)
+$code.AddRange([byte[]](0x61,0x9D,0xE9))
+$code.AddRange([BitConverter]::GetBytes([int](0x0ae150 - ($rva + $titleDispatchStub + $code.Count + 4))))
 # Replay the original compare and jump on above-or-equal.
+$code[$belowModCommands] = [byte]($code.Count - $belowModCommands - 1)
+$code[$aboveModCommands] = [byte]($code.Count - $aboveModCommands - 1)
 $code.AddRange([byte[]](0x66,0x83,0xF8,0x0C,0x0F,0x83))
-$code.AddRange([BitConverter]::GetBytes([int](0x0ae150 - ($rva + 0x140 + $code.Count + 4))))
-Install-Hook 0x0ae13e 6 0x140 $code
+$code.AddRange([BitConverter]::GetBytes([int](0x0ae150 - ($rva + $titleDispatchStub + $code.Count + 4))))
+if ($titleDispatchStub + $code.Count + 5 -gt $titleLoadStub) {
+    throw 'Title dispatch exceeds its reserved space.'
+}
+Install-Hook 0x0ae13e 6 $titleDispatchStub $code
+
+# Load consumes an optional catalog path once. With no selection, the same
+# native loader receives its original null argument and opens the stock slots.
+$titleLoadSite = 0x093f7d
+if ([Convert]::ToHexString($stock[$titleLoadSite..($titleLoadSite + 8)]) -ne '6A006A00E8DAE6FFFF') {
+    throw 'Unexpected stock title Load call.'
+}
+$code = [Collections.Generic.List[byte]]::new()
+$code.AddRange([byte[]](0x6A,0,0x6A,0,0x6A,0,0x6A,4,0xFF,0x15))
+$code.AddRange($menuIat)
+$code.AddRange([byte[]](0x83,0xC4,0x10,0x6A,0,0x50,0xE8))
+$code.AddRange([BitConverter]::GetBytes([int](0x092660 - ($rva + $titleLoadStub + $code.Count + 4))))
+# Once the loader has returned, initialize a new editor draft before
+# the Realm starts handling input. Preserve the native result and arguments.
+$code.AddRange([byte[]](0x9C,0x60,0x6A,0,0x6A,0,0x6A,0,0x6A,25,0xFF,0x15))
+$code.AddRange($menuIat)
+$code.AddRange([byte[]](0x83,0xC4,0x10,0x61,0x9D))
+if ($titleLoadStub + $code.Count + 5 -gt $importOffset) {
+    throw 'Title Load hook exceeds its reserved space.'
+}
+Install-Hook $titleLoadSite 9 $titleLoadStub $code
+
+# Campaign rules gate both mission initialization and province entry.
+foreach ($missionHook in @(
+    @{Slot=1; Site=0x0b27e0; Stub=0x280; Stock='B0016A0088412D'; Skip=0},
+    @{Slot=1; Site=0x0b030a; Stub=0x2c0; Stock='8B56048B4A04'; Skip=0x0b04d3},
+    @{Slot=8; Site=0x0b0e5d; Stub=0x080; Stock='8B4E048B4920'; Skip=0x0b0e9c},
+    @{Slot=8; Site=0x0b0426; Stub=0x0c0; Stock='8B46048B4820'; Skip=0x0b04d3}
+)) {
+    $original = [Convert]::FromHexString($missionHook.Stock)
+    $last = $missionHook.Site + $original.Length - 1
+    if ([Convert]::ToHexString($stock[$missionHook.Site..$last]) -ne $missionHook.Stock) {
+        throw 'Unexpected stock mission instructions.'
+    }
+    $code = [Collections.Generic.List[byte]]::new()
+    $code.AddRange([byte[]](0x9C,0x60,0x6A,0,0x6A,0,0x6A,$missionHook.Slot,0x6A,6,0xFF,0x15))
+    $code.AddRange($menuIat)
+    $code.AddRange([byte[]](0x83,0xC4,0x10,0x85,0xC0,0x74,0))
+    $stockBranch = $code.Count - 1
+    $code.AddRange([byte[]](0x61,0x9D))
+    if ($missionHook.Skip) {
+        $code.Add(0xE9)
+        $code.AddRange([BitConverter]::GetBytes(
+            [int]($missionHook.Skip - ($rva + $missionHook.Stub + $code.Count + 4))))
+    } else {
+        $code.Add(0xC3)
+    }
+    $code[$stockBranch] = [byte]($code.Count - $stockBranch - 1)
+    $code.AddRange([byte[]](0x61,0x9D))
+    $code.AddRange($original)
+    if ($code.Count + 5 -gt 0x40) { throw 'Mission hook exceeds its reserved space.' }
+    if (@($patched[($raw + $missionHook.Stub)..($raw + $missionHook.Stub + $code.Count + 4)] |
+            Where-Object { $_ -ne 0 }).Count) { throw 'Mission hook overlaps existing mod data.' }
+    Install-Hook $missionHook.Site $original.Length $missionHook.Stub $code
+}
+
+# Before allocating a replacement road, let a custom campaign preserve
+# a deliberately closed native road slot. Stock loads take the original path.
+$roadRebuildSite = 0x119df7
+$roadRebuildStub = 0x240
+if ([Convert]::ToHexString($stock[$roadRebuildSite..($roadRebuildSite + 6)]) -ne '6A44E812310500') {
+    throw 'Unexpected stock replacement road allocation.'
+}
+$code = [Collections.Generic.List[byte]]::new()
+$code.AddRange([byte[]](0x9C,0x60,0x6A,0,0x6A,0,0x56,0x6A,23,0xFF,0x15))
+$code.AddRange($menuIat)
+$code.AddRange([byte[]](0x83,0xC4,0x10,0x85,0xC0,0x74,0))
+$stockRoad = $code.Count - 1
+$code.AddRange([byte[]](0x61,0x9D,0x8B,0x0D,0x90,0xA7,0x6B,0,0xE9))
+$code.AddRange([BitConverter]::GetBytes([int](0x119f29 - ($rva + $roadRebuildStub + $code.Count + 4))))
+$code[$stockRoad] = [byte]($code.Count - $stockRoad - 1)
+$code.AddRange([byte[]](0x61,0x9D,0x6A,0x44,0xE8))
+$code.AddRange([BitConverter]::GetBytes([int](0x16cf10 - ($rva + $roadRebuildStub + $code.Count + 4))))
+if ($code.Count + 5 -gt 0x40 -or @($patched[($raw + $roadRebuildStub)..($raw + $roadRebuildStub + $code.Count + 4)] |
+        Where-Object { $_ -ne 0 }).Count) { throw 'Replacement road hook exceeds its reserved space.' }
+Install-Hook $roadRebuildSite 7 $roadRebuildStub $code
+
+# Skip cinema playback while the Start Fresh editor enters its first Realm.
+# Ordinary Prophecy starts and later mission playback keep the native path.
+$campaignMovieStub = 0x600
+$code = [Collections.Generic.List[byte]]::new()
+$code.AddRange([byte[]](0x9C,0x60,0x6A,0,0x6A,0,0x6A,0,0x6A,24,0xFF,0x15))
+$code.AddRange($menuIat)
+$code.AddRange([byte[]](0x83,0xC4,0x10,0x85,0xC0,0x74,0))
+$playMovie = $code.Count - 1
+$code.AddRange([byte[]](0x61,0x9D,0xB8,1,0,0,0,0xC3))
+$code[$playMovie] = [byte]($code.Count - $playMovie - 1)
+$campaignMovieSite = 0x07e980
+if ([Convert]::ToHexString($stock[$campaignMovieSite..($campaignMovieSite + 5)]) -ne '83EC24535556') {
+    throw 'Unexpected stock movie playback entry.'
+}
+$code.AddRange([byte[]](0x61,0x9D))
+$code.AddRange([byte[]]$stock[$campaignMovieSite..($campaignMovieSite + 5)])
+if ($code.Count + 5 -gt 0x40 -or @($patched[($raw + $campaignMovieStub)..($raw + $campaignMovieStub + $code.Count + 4)] |
+        Where-Object { $_ -ne 0 }).Count) { throw 'Start Fresh movie hook overlaps existing mod data.' }
+Install-Hook $campaignMovieSite 6 $campaignMovieStub $code
 
 $code = [Collections.Generic.List[byte]]::new()
 $code.AddRange([byte[]](0x9C,0x60,0x6A,0,0x6A,0,0x6A,0,0x6A,2,0xFF,0x15))
 $code.AddRange($menuIat)
 $code.AddRange([byte[]](0x83,0xC4,0x10,0x61,0x9D))
 $code.AddRange([byte[]]$stock[0x0ae19c..0x0ae1a1])
+if (0x3c0 + $code.Count + 5 -gt 0x3e0) { throw 'Title teardown exceeds its reserved space.' }
 Install-Hook 0x0ae19c 6 0x3c0 $code
 
 # Move the stock CD Tracks label along with its gem.
@@ -246,6 +362,50 @@ function Install-CallRedirect([int]$Site, [int]$StockTarget, [int]$Offset) {
     }
     Set-Int32 ($Site + 1) (($rva + $Offset) - ($Site + 5))
 }
+
+# The stock slot formatter keeps its small relative-path buffer. Substitute
+# a revision path when the stream is constructed, before it opens the file.
+foreach ($route in @(
+    @{ Action=20; Stub=0x300; Sites=@(0x09351b,0x093817,0x09388a) }
+)) {
+    $code = [Collections.Generic.List[byte]]::new()
+    # Save the thiscall receiver, translate its path argument, then tail call.
+    $code.AddRange([byte[]](0x51,0x6a,0,0x6a,0,0xff,0x74,0x24,0x10,0x6a,$route.Action,0xff,0x15))
+    $code.AddRange($menuIat)
+    $code.AddRange([byte[]](0x83,0xc4,0x10,0x59,0x89,0x44,0x24,4,0xe9))
+    $code.AddRange([BitConverter]::GetBytes([int](0x0420e0 - ($rva + $route.Stub + $code.Count + 4))))
+    if ($code.Count -gt 0x40) { throw 'Campaign save stream hook exceeds its reserved space.' }
+    $code.CopyTo($patched, ($raw + $route.Stub))
+    foreach ($site in $route.Sites) {
+        Install-CallRedirect $site 0x0420e0 $route.Stub
+    }
+}
+
+# Rewrite the writer's filename argument so both the stream and the stock
+# error cleanup point at the staging file, never the committed slot.
+$code = [Collections.Generic.List[byte]]::new()
+$code.AddRange([byte[]](0x9c,0x60,0x6a,0,0x6a,0,0xff,0xb4,0x24,0xd0,4,0,0,0x6a,21,0xff,0x15))
+$code.AddRange($menuIat)
+$code.AddRange([byte[]](0x83,0xc4,0x10,0x89,0x84,0x24,0xc8,4,0,0,0x61,0x9d))
+$code.AddRange([byte[]]$stock[0x0928f0..0x0928f6])
+Install-Hook 0x0928f0 7 0x340 $code
+
+# The native writer has already destroyed the stream here. On publication
+# failure return false through its epilogue, with no retry or slot removal.
+$saveResultStub = 0x3e0
+$code = [Collections.Generic.List[byte]]::new()
+$code.AddRange([byte[]](0x60,0x6a,0,0x6a,0,0xff,0xb4,0x24,0xcc,4,0,0,0x6a,22,0xff,0x15))
+$code.AddRange($menuIat)
+$code.AddRange([byte[]](0x83,0xc4,0x10,0x85,0xc0,0x74,0x09,0x31,0xc0,0x89,0x44,0x24,0x10,0x61,0xeb,0x05,
+    0x61,0x84,0xdb,0x74,0x05,0xe9))
+$code.AddRange([BitConverter]::GetBytes([int](0x092b51 - ($rva + $saveResultStub + $code.Count + 4))))
+$code.Add(0xe9)
+$code.AddRange([BitConverter]::GetBytes([int](0x0928f0 - ($rva + $saveResultStub + $code.Count + 4))))
+if ($saveResultStub + $code.Count + 5 -gt 0x420) {
+    throw 'Campaign save result hook exceeds its reserved space.'
+}
+Install-Hook 0x092b13 9 $saveResultStub $code
+
 foreach ($index in 0,1) {
     $entry = $zoomImports[$index]
     $code = [Collections.Generic.List[byte]]::new()
@@ -257,7 +417,26 @@ foreach ($index in 0,1) {
     $code.CopyTo($patched, ($raw + $entry.Offset))
 }
 Install-CallRedirect 0xfa687 0xd5240 0xb00
-foreach ($site in 0xfa772,0xfa7a7,0xfa851,0xfa881,0xfa8ad) {
+# Suppress world-pointer input and queued gameplay commands in a draft province.
+# The native queue still frees each record and handles its tick markers.
+foreach ($hook in @(
+    @{Site=0xfa7be; Target=0xd9670; Stub=0x140; Cleanup=12},
+    @{Site=0x73246; Target=0xd7ed0; Stub=0x160; Cleanup=4},
+    @{Site=0x73260; Target=0xd8f40; Stub=0x200; Cleanup=4}
+)) {
+    $code = [Collections.Generic.List[byte]]::new()
+    $code.AddRange([byte[]](0x60,0x6A,0,0x6A,0,0x51,0x6A,26,0xFF,0x15))
+    $code.AddRange($menuIat)
+    $code.AddRange([byte[]](0x83,0xC4,0x10,0x85,0xC0,0x74,4,0x61,0xC2,$hook.Cleanup,0,0x61,0xE9))
+    $code.AddRange([BitConverter]::GetBytes([int]($hook.Target - ($rva + $hook.Stub + $code.Count + 4))))
+    $start = $raw + $hook.Stub
+    if ($code.Count -gt 0x20 -or @($patched[$start..($start + $code.Count - 1)] |
+            Where-Object { $_ -ne 0 }).Count) { throw 'Campaign input hook overlaps existing mod data.' }
+    $code.CopyTo($patched, $start)
+    Install-CallRedirect $hook.Site $hook.Target $hook.Stub
+}
+# Route hover/cursor updates through the same viewport transform as clicks.
+foreach ($site in 0xfa573,0xfa772,0xfa7a7,0xfa851,0xfa881,0xfa8ad,0xfa94c) {
     Install-CallRedirect $site 0x14f160 0xb40
 }
 $code = [Collections.Generic.List[byte]]::new()
@@ -321,7 +500,7 @@ Install-CallRedirect 0x94454 0x94cf0 $provinceModeStub
 # Keep rendering building overlays on interpolated frames, while leaving
 # frame advancement and loop delays to the original province paint pass.
 foreach ($animation in @(
-    @{Site=0x6a7a4; Length=6; Stub=0xc98},
+    @{Site=0x6a7a4; Length=6; Stub=0xee0},
     @{Site=0x6a7ec; Length=6; Stub=0xcb8},
     @{Site=0x6a88f; Length=5; Stub=0xcd8}
 )) {
@@ -331,6 +510,10 @@ foreach ($animation in @(
     $code.AddRange([byte[]](0x00,0x0f,0x85))
     $code.AddRange([BitConverter]::GetBytes([int](0x6a8c2 - ($rva + $animation.Stub + 13))))
     $code.AddRange([byte[]]$stock[$animation.Site..($animation.Site + $animation.Length - 1)])
+    # The import address table, including its terminator, ends before 0xca4.
+    if ($animation.Stub -lt 0xca4 -or $animation.Stub + $code.Count + 5 -gt 0xf00) {
+        throw 'Animation stub overlaps reserved mod data.'
+    }
     Install-Hook $animation.Site $animation.Length $animation.Stub $code
 }
 # The tick-driven drag endpoint starts in viewport coordinates, just like

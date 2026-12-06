@@ -23,6 +23,7 @@
 - Added camera focus when a control-group number is pressed twice.
 - Added capped mouse-wheel zoom for terrain and units while keeping the HUD fixed.
 - Added **Original**, **30 FPS**, **60 FPS**, and **144 FPS** options.
+  Stationary software cursor visibility passed at 30, 60, and 144 FPS.
   The harness checked a busy barracks at Original and 60 FPS. The tested
   animation phase, simulation cadence, and recruit completion stayed in step.
 - **Governor training poaching.** The automatic fix keeps staffed
@@ -32,63 +33,66 @@
   continued farm and quarry production. Ordinary economic reassignment
   matched stock when there was no automatic training demand.
 
-## In progress
+- **Wide Viewport.** Prophecy Realm View now fills the wider canvas
+  with an extended stone frame and repositions the HUD while preserving
+  the parchment at its original proportions. Province View uses a floating
+  top HUD and a tiled bottom bar. Its Space menu anchors to the right edge.
+  The harness checked HUD layout, menu placement, and representative
+  button clicks from 720p through 4K. A separate check verified the
+  caravan button alignment and the stock 4:3 positions.
 
-- **Wide Viewport.** The optional province view uses a floating top
-  HUD and a tiled bottom bar. The Space menu anchors to the right edge.
-  Broader edge-scrolling and selection coverage remains open.
-- **Higher-FPS coverage.** Check cursor presentation and 144 FPS behavior.
-  Extend building animation coverage where a mod change or regression calls
-  for it.
+- **Continue after defeating the Spanish.** After the closing movie,
+  Continue returns to the campaign and Exit opens the stock credits.
+  The harness verified calendar progression, a native save and reload,
+  and the transition from a staged one-unit battle to the victory sequence.
 
 ## TODO
 
-### Investigate recovery of already-overflowed saves
+### Show province resources in Wide Viewport
 
-The prevention hook handles intact saves. Once a province count wraps,
-its value no longer describes the full run. Investigate whether a
-damaged save can be recovered from an independent record boundary.
-Verify any recovery on a copy through the native loader.
+Add the current province's resource totals to the widescreen Province View
+HUD. Show the resource icons and quantities in the top bar, as in the
+reference screenshot.
 
-### Investigate the Proton `Lock failed: SURFACEBUSY` crash
+### Add a priest auto-cast toggle
 
-A player reports that the Steam release reaches the main menu on Linux
-under Proton, then shows `Lock failed: SURFACEBUSY` twice and exits to
-the desktop. Record the exact Proton version, display mode, and
-graphics-wrapper settings. Reproduce with the stock Steam build and
-compare with the mod. Trace which DirectDraw surface lock fails and
-whether a previous lock or pending graphics operation still owns the
-surface. Verify any fix by repeating startup through the main menu and
-checking that gameplay can open.
+Priests other than Nature priests reportedly cast single-target offensive spells
+as soon as they spot an enemy, spending mana the player may want to save. Verify
+which priests and spells do this, then investigate a toggle on the priest's
+command panel. With auto-cast off, priests should still accept manual spell
+commands. Turning it back on should restore stock behavior.
 
-### Investigate Regular governor labor assignment
+### Add diminishing returns to stacked spells
 
-Players report that the governor can assign roughly twice as many
-farmers to meat production as needed, leave farms with workers but no
-slave and zero output, and pull slaves from active quarries or farms for
-training when the pool of free slaves runs out. In one lumberyard
-example, seven lumberjacks and one slave produced nine wood before the
-governor was enabled. It then moved two lumberjacks to each of two
-unstaffed yards that produced nothing, leaving only three lumberjacks
-with the slave at the productive yard.
-
-Reproduce these specific cases in disposable provinces and trace the
-Regular governor's worker assignment decisions. Check how it accounts
-for slave requirements and production losses before moving workers.
-
-### Investigate the Spirit school's protective spell
-
-Identify the affected spell and reproduce the reported issue. Compare
-the protection applied in combat with the spell's description and check
-how the effect is applied and removed before deciding what to change.
-
-### Allow continued play after defeating the Spanish
-
-Add an option to continue playing Prophecy after defeating the Spanish.
-Trace the victory flow and verify that a player who chooses to continue
-can return to Realm View, advance time, and save and reload the campaign.
+Spells are reported to stack at full strength. The Spirit school's
+protective spell is one example. Verify stacking across all spells,
+then apply diminishing returns to overlapping instances of the same
+effect. As a starting point, the first application contributes 100%
+of its normal effect and the second contributes 30%, with smaller
+contributions for further stacks. Confirm that bonuses recalculate
+correctly as individual applications expire or are removed.
 
 ### Add a campaign creator
+
+In a later iteration, let campaign authors place and edit heroes and magic
+items. Support choosing each hero's starting province, tile, and tribe, and
+setting each item's starting location and owning tribe or holder where the
+game supports it. Include these edits in campaign JSON import and export.
+
+The main Prophecy campaign appears to load a prebuilt world through
+the game's save-loading code. Trace what the title-screen entry loads,
+how it resolves province and mission references, and which checks the
+loader applies. Those findings could guide a campaign editor that
+opens and edits a copy of the starting world and exports a playable
+campaign.
+
+Make the Realm View resource and mission overlay reusable across stock,
+generated, and edited campaigns. Read resource sources and mission
+assignments from the loaded campaign, keyed by its native province IDs,
+and rebuild the markers when a campaign starts or a save loads. Keep
+using verified live state for depletion and mission visibility. Test
+with a campaign that moves a resource deposit and reassigns a mission.
+Confirm that the markers follow both changes after saving and reloading.
 
 Use the [Linux starting-world research](https://github.com/agbogos/theocracy-rev/blob/main/docs/subsystems/starting-world.md)
 and [Windows function map](https://github.com/TRobboJ/theocracy-test-harness/tree/main/reconstruction/function-maps)
@@ -103,3 +107,14 @@ the Windows path is verified.
 ### Governor Training Only
 
 The optional single-player mode limits the local governor to enabled barracks and school jobs. It checks for current and incoming trainees and uses the native assignment and training routines. The existing Regular path remains the default.
+
+### Investigate the Proton `Lock failed: SURFACEBUSY` crash
+
+A player reports that the Steam release reaches the main menu on Linux
+under Proton, then shows `Lock failed: SURFACEBUSY` twice and exits to
+the desktop. Record the exact Proton version, display mode, and
+graphics-wrapper settings. Reproduce with the stock Steam build and
+compare with the mod. Trace which DirectDraw surface lock fails and
+whether a previous lock or pending graphics operation still owns the
+surface. Verify any fix by repeating startup through the main menu and
+checking that gameplay can open.
