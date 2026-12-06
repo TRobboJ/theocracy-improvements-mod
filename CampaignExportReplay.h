@@ -18,7 +18,7 @@ static char campaign_export_error[124];
 
 static BOOL queue_campaign_export(const CampaignEntry *entry, int slot, const WCHAR *path, BOOL full) {
     if (campaign_export.pending || (slot < 0 && entry->draft_only)
-        || GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES || !queue_campaign_draft(entry, slot))
+        || !queue_campaign_draft(entry, slot))
         return FALSE;
     campaign_export.entry = *entry;
     campaign_export.slot = slot;
@@ -92,9 +92,12 @@ static BOOL validate_campaign_export_file(const WCHAR *path) {
 
 static BOOL commit_campaign_export(const CampaignExportRequest *request, const ExportWorld *target,
                                     const ExportWorld *base, const ExportWorld *normalized, BOOL fresh) {
-    WCHAR root[MAX_PATH], temporary[MAX_PATH];
-    if (!MultiByteToWideChar(CP_ACP, 0, request->root, -1, root, ARRAYSIZE(root))
-        || !GetTempFileNameW(root, L"tce", 0, temporary)) return FALSE;
+    WCHAR directory[MAX_PATH], temporary[MAX_PATH];
+    lstrcpynW(directory, request->path, ARRAYSIZE(directory));
+    WCHAR *separator = wcsrchr(directory, L'\\');
+    if (!separator) return FALSE;
+    separator[1] = L'\0';
+    if (!GetTempFileNameW(directory, L"tce", 0, temporary)) return FALSE;
     FILE *file = _wfopen(temporary, L"wb");
     BOOL ok = FALSE;
     if (file) {
@@ -120,7 +123,7 @@ static BOOL commit_campaign_export(const CampaignExportRequest *request, const E
         BOOL written = !ferror(file);
         ok = fclose(file) == 0 && written && provinces;
         if (ok) ok = validate_campaign_export_file(temporary)
-            && MoveFileExW(temporary, request->path, MOVEFILE_WRITE_THROUGH);
+            && MoveFileExW(temporary, request->path, MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING);
     }
     if (!ok) DeleteFileW(temporary);
     return ok;

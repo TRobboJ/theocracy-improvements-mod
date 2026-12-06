@@ -383,6 +383,19 @@ static void __thiscall attach_centered_wide_dialog(void *engine, void *dialog, i
         center_wide_dialog(dialog, width);
 }
 
+static void __thiscall attach_realm_quit_confirmation(void *engine, void *dialog, int center) {
+    ((void (__thiscall *)(void *, void *, int))0x00471fb0)(engine, dialog, center);
+    if (!dialog) return;
+    int width = realm_wide_width ? realm_wide_width : active_wide_menu_width(engine);
+    if (!width) width = PROVINCE_STOCK_WIDTH;
+    const GameRect *bounds = (const void *)((unsigned char *)dialog + 0x28);
+    if (bounds->width > 0 && bounds->width < width &&
+        bounds->height > 0 && bounds->height < PROVINCE_HEIGHT) {
+        // The native move method interprets TRUE as center coordinates.
+        ((HudControlMove)0x00450860)(dialog, width / 2, PROVINCE_HEIGHT / 2, TRUE);
+    }
+}
+
 static void __thiscall move_emulate_confirmation(void *dialog, int x, int y, BOOL refresh) {
     int width = active_wide_menu_width(*(void **)0x006c030c);
     const GameRect *bounds = (const void *)((unsigned char *)dialog + 0x28);
@@ -456,7 +469,7 @@ static void install_wide_realm(void) {
     realm_redirect(0x0044da73, 0x0054f1c0, center_native_menu);
     realm_redirect(0x00479b6b, 0x0054f1c0, center_native_menu);
     realm_redirect(0x004dd11c, 0x00471fb0, attach_centered_wide_dialog);
-    realm_redirect(0x0051c691, 0x00471fb0, attach_centered_wide_dialog);
+    realm_redirect(0x0051c691, 0x00471fb0, attach_realm_quit_confirmation);
     realm_redirect(0x00479475, 0x00471fb0, attach_centered_wide_dialog);
     realm_redirect(0x005215e3, 0x0044d940, realm_map_click_inside);
     if (realm_redirect(0x0051fab5, 0x0051fdf0, create_wide_realm_map) &&

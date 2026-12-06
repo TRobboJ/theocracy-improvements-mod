@@ -32,10 +32,16 @@ Draft checkpoints normally live under `Saved Games\Theocracy\Custom Campaigns\<c
 
 Publishing creates an immutable revision. An older progress save stays linked to the revision it was created from. Drafts and progress saves have separate slots. Stock Prophecy saves remain in the ordinary game catalog.
 
+### Assign a mission province
+
+Open **Missions** and turn off every mission listed for that province. Apply the changes, then use **Assign** over the province and choose its new owner. In a campaign JSON file, set those missions to `"enabled": false` and list the province under its new tribe. Disabled missions stay dormant in play. Nine Hills retains its neutral llama masters.
+
+Full JSON imports also accept Llamas, Llama Masters, and Traders. Imported starting stock can exceed a building's normal capacity. Deliveries can resume as supplies are used and space becomes available.
+
 ### Share an editable campaign
 
 1. Open **Custom Campaigns → Edit campaigns**, select your campaign, and choose **Export Campaign**.
-2. Select the published revision or a saved draft. Enter a new filename ending in .json. The editor writes it to the Custom Campaigns folder and opens the selected campaign.
+2. Select the published revision or a saved draft. In Windows Save As, choose a folder and a filename for the JSON. The editor opens the selected campaign after exporting it.
 3. Share that JSON file. To import, click **Import Campaign** and select the file in the Windows file picker. A successful import opens a new campaign with **Draft 1** saved.
 4. To play an imported campaign, publish Draft 1 from **Edit campaigns**, then select it under **Play campaigns**.
 

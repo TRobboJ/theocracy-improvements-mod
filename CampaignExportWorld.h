@@ -4,6 +4,11 @@
 enum { EXPORT_PROVINCES = 44, EXPORT_TRIBES = 6, EXPORT_FACTIONS = 11,
        EXPORT_BUILDING_LIMIT = 8192, EXPORT_UNIT_LIMIT = 65530, EXPORT_ROAD_LIMIT = 254 };
 
+static BOOL full_campaign_unit_type(unsigned type) {
+    return type == 28 || type == 30 || type == 32
+        || exchange_member(type, exchange_unit_types, ARRAYSIZE(exchange_unit_types));
+}
+
 typedef struct {
     unsigned short id, type, owner;
     GamePoint tile;
@@ -112,8 +117,8 @@ static BOOL capture_export_province(ExportWorld *world, const unsigned char *pro
                 // runtime position can still be a sentinel in an inactive province.
                 unit->pending = tile[0] < 0 || tile[1] < 0;
                 unit->legacy_pending = unit->pending || position.x < 0 || position.y < 0;
-                unit->protected_object = list != 0 || unit->owner != out->owner || prophecy_mission_slots[id]
-                    || !exchange_member(unit->type, exchange_unit_types, ARRAYSIZE(exchange_unit_types));
+                unit->protected_object = list != 0 || unit->owner != out->owner || campaign_province_has_enabled_mission(id)
+                    || !full_campaign_unit_type(unit->type);
             }
         }
     }

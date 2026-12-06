@@ -31,11 +31,14 @@ static BOOL full_building_goods(const ExchangeJson *json, const FullObject *desi
 static BOOL full_write_building_goods(unsigned char *building, const unsigned goods[CAMPAIGN_STOCK_COUNT]) {
     if (!memcmp(building + 0x1a, goods, sizeof(unsigned) * CAMPAIGN_STOCK_COUNT)) return TRUE;
     unsigned capacity = ((unsigned (__thiscall *)(void *))0x00470720)(building);
-    for (unsigned i = 0; i < CAMPAIGN_STOCK_COUNT; ++i) {
-        if (goods[i] > capacity) return FALSE;
-        capacity -= goods[i];
+    uint64_t total = 0;
+    for (unsigned i = 0; i < CAMPAIGN_STOCK_COUNT; ++i) total += goods[i];
+    if (total > capacity) {
+        if (!capacity || total > 999999 || !campaign_initial_stock_hook_ready) return FALSE;
+        memcpy(building + 0x1a, goods, sizeof(unsigned) * CAMPAIGN_STOCK_COUNT);
+    } else {
+        set_campaign_building_goods(building, goods);
     }
-    set_campaign_building_goods(building, goods);
     return !memcmp(building + 0x1a, goods, sizeof(unsigned) * CAMPAIGN_STOCK_COUNT);
 }
 

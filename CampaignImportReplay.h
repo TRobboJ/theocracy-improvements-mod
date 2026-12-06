@@ -14,6 +14,8 @@ typedef struct {
     char *source;
     unsigned province;
     BOOL realm_applied, entering;
+    unsigned char *replayed_province;
+    unsigned char retained_units[FULL_UNIT_ID_LIMIT / 8 + 1];
     char error[128];
 } CampaignImportReplay;
 
@@ -250,6 +252,18 @@ static const char *apply_import_realm(CampaignImportReplay *import) {
     const CampaignExchange *document = &import->document;
     const ExchangeJson *json = &import->json;
     if (document->fresh && !reset_fresh_campaign()) return "Start Fresh template failed";
+    CampaignRules rules = {.missions = campaign_draft_missions, .victory_provinces = campaign_draft_victory,
+                           .invasion = campaign_draft_invasion};
+    if (!apply_exchange_rules(json, document, editable_campaign_missions(PLAYER_FACING_MISSION_BITS), &rules))
+        return "Campaign rules cannot be applied";
+    if (rules.invasion.year || rules.invasion.landfall_count) {
+        void *realm = *(void **)0x006115e8;
+        if (!campaign_invasion_hooks_ready || !realm || campaign_invasion_day(rules.invasion)
+            <= ((unsigned (__thiscall *)(void *))0x004420a0)(realm)) return "Invasion date must be in the future";
+    }
+    campaign_draft_missions = campaign_disabled_missions = rules.missions;
+    campaign_draft_victory = rules.victory_provinces;
+    campaign_draft_invasion = rules.invasion;
     campaign_next_player_tribe = document->player;
     if (document->format == 2) {
         if (!import_full_tribes(import)) return "Full ownership or tribe resources cannot be applied";
@@ -274,18 +288,6 @@ static const char *apply_import_realm(CampaignImportReplay *import) {
     if (!import_diplomacy(json, document->diplomacy)) return "Diplomacy cannot be applied";
     if (!import_roads(json, document->roads, NULL)) return "A requested road cannot be applied";
     }
-    CampaignRules rules = {.missions = campaign_draft_missions, .victory_provinces = campaign_draft_victory,
-                           .invasion = campaign_draft_invasion};
-    if (!apply_exchange_rules(json, document, editable_campaign_missions(PLAYER_FACING_MISSION_BITS), &rules))
-        return "Campaign rules cannot be applied";
-    if (rules.invasion.year || rules.invasion.landfall_count) {
-        void *realm = *(void **)0x006115e8;
-        if (!campaign_invasion_hooks_ready || !realm || campaign_invasion_day(rules.invasion)
-            <= ((unsigned (__thiscall *)(void *))0x004420a0)(realm)) return "Invasion date must be in the future";
-    }
-    campaign_draft_missions = campaign_disabled_missions = rules.missions;
-    campaign_draft_victory = rules.victory_provinces;
-    campaign_draft_invasion = rules.invasion;
     return NULL;
 }
 
@@ -357,9 +359,9 @@ static BOOL full_find_spawn_tile(unsigned char *province, GamePoint *tile) {
     memcpy(&seed, province + 0x40f55, sizeof seed);
     typedef unsigned char (__thiscall *PointInGrid)(void *, const GamePoint *);
     if (!((PointInGrid)0x00431600)(province + 8 + 0x40090, &seed)) return FALSE;
-    for (LONG radius = 0; radius <= 64; ++radius) {
-        for (LONG y = -radius; y <= radius; ++y) {
-            for (LONG x = -radius; x <= radius; ++x) {
+    for (LONG radius = 0; radius <= 64; radius += 2) {
+        for (LONG y = -radius; y <= radius; y += 2) {
+            for (LONG x = -radius; x <= radius; x += 2) {
                 if (labs(x) != radius && labs(y) != radius) continue;
                 GamePoint candidate = {seed.x + x, seed.y + y};
                 if (!campaign_available_unit_tile(province, &candidate)) continue;
@@ -371,14 +373,48 @@ static BOOL full_find_spawn_tile(unsigned char *province, GamePoint *tile) {
     return FALSE;
 }
 
+static void fail_campaign_import(const char *reason);
+
+static BOOL fail_replay_unit(unsigned id, const char *reason) {
+    char detail[96];
+    snprintf(detail, sizeof detail, "Unit %u: %s", id, reason);
+    fail_campaign_import(detail);
+    return FALSE;
+}
+
+static void retain_campaign_import_unit(unsigned id) {
+    if (id <= FULL_UNIT_ID_LIMIT) campaign_import.retained_units[id / 8] |= 1u << (id % 8);
+}
+
+static BOOL prune_campaign_import_roster(unsigned char *province) {
+    typedef void (__thiscall *DestroyUnit)(void *, unsigned);
+    unsigned char *roster = province + 0x40b7f + 0x30 * province[0x40a96];
+    for (unsigned list = 0; list < 2; ++list) {
+        void *head = roster + 0x18 * list;
+        for (unsigned char *unit = ((ChildIterator)0x00418eb0)(head), *next; unit; unit = next) {
+            next = ((ChildIterator)0x00418ec0)(unit);
+            unsigned short id;
+            memcpy(&id, unit + 0x94, sizeof id);
+            if (id <= FULL_UNIT_ID_LIMIT && (campaign_import.retained_units[id / 8] & (1u << (id % 8))))
+                continue;
+            if (!prepare_campaign_unit_removal(province, unit, TRUE))
+                return fail_replay_unit(id, "stock reinforcements cannot be removed");
+            ((GameMethod)0x004a5800)(unit);
+            ((DestroyUnit)(*(void ***)unit)[0])(unit, 1);
+        }
+    }
+    return TRUE;
+}
+
 static BOOL full_replay_units(const ExchangeJson *json, unsigned list, unsigned char *province,
-                              const ExportUnit *units, unsigned count) {
+                              const ExportUnit *units, unsigned count, BOOL inactive_mission, BOOL reconcile) {
     typedef void (__thiscall *SetPosition)(void *, const GamePoint *);
     typedef unsigned char *(__cdecl *CreateDetachedUnit)(const GamePoint *, unsigned, unsigned);
     typedef void (__thiscall *DestroyUnit)(void *, unsigned);
     unsigned char **registry = (void *)0x006181d8;
     const GamePoint pending = {-1, -1};
     unsigned owner = province[0x40a96];
+    memset(campaign_import.retained_units, 0, sizeof campaign_import.retained_units);
     for (unsigned j = 0; j < count; ++j) {
         const ExportUnit *unit = &units[j];
         FullObject desired = {0};
@@ -389,12 +425,16 @@ static BOOL full_replay_units(const ExchangeJson *json, unsigned list, unsigned 
         }
         if (desired.id && full_unit_same(unit, &desired)) continue;
         unsigned char *live = registry[unit->id];
-        if (!live || unit->protected_object || live[0x92]) return FALSE;
+        BOOL replaceable_mission_unit = inactive_mission && unit->owner == owner
+            && full_campaign_unit_type(unit->type);
+        if (!live || (!replaceable_mission_unit && (unit->protected_object || live[0x92])))
+            return fail_replay_unit(unit->id, "template unit cannot be replaced");
         if (desired.id && desired.type == unit->type
             && (desired.owner < 0 || (unsigned)desired.owner == unit->owner)) {
             if (!desired.positioned) return FALSE;
             continue;
         }
+        if (live[0x92]) ((GameMethod)0x00496af0)(live);
         if (live[0x93]) ((void (__thiscall *)(void *, void *))0x004d04f0)(province, live);
         ((GameMethod)0x004a5800)(live);
         ((DestroyUnit)(*(void ***)live)[0])(live, 1);
@@ -407,25 +447,37 @@ static BOOL full_replay_units(const ExchangeJson *json, unsigned list, unsigned 
         if (!full_state_read_object(json, i, FALSE, &desired)) return FALSE;
         if (desired.positioned == (BOOL)automatic) continue;
         const ExportUnit *prior = full_find_unit(units, count, desired.id);
-        if (full_unit_same(prior, &desired)) continue;
+        unsigned char *live = prior ? registry[desired.id] : NULL;
+        BOOL matching_type = live && live[0xaf] == desired.type
+            && (desired.owner < 0 || live[0xae] == (unsigned)desired.owner);
+        if (matching_type && full_unit_same(prior, &desired)) {
+            retain_campaign_import_unit(desired.id);
+            continue;
+        }
+        // Province entry can specialize a template unit for an AI group.
+        // Keep it intact until the stock exit has dismantled that group.
+        if (live && !matching_type) {
+            if (!reconcile) return fail_replay_unit(desired.id, "active mission unit cannot be replaced");
+            live = NULL;
+        }
         if ((desired.owner >= 0 && (unsigned)desired.owner != owner)
-            || !exchange_member(desired.type, exchange_unit_types, ARRAYSIZE(exchange_unit_types)))
-            return FALSE;
+            || !full_campaign_unit_type(desired.type))
+            return fail_replay_unit(desired.id, "unsupported tribe or type");
         if (desired.positioned && !campaign_available_unit_tile(province, &desired.tile)) return FALSE;
         if (!desired.positioned) {
-            if (!full_find_spawn_tile(province, &desired.tile)) return FALSE;
+            if (!full_find_spawn_tile(province, &desired.tile))
+                return fail_replay_unit(desired.id, "no free starting tile");
             desired.positioned = TRUE;
         }
-        unsigned char *live = prior ? registry[desired.id] : NULL;
         BOOL created = live == NULL;
+        unsigned short id = (unsigned short)desired.id;
         if (created) {
-            if (registry[desired.id]) return FALSE;
+            BOOL preserve_id = registry[desired.id] == NULL;
             live = ((CreateDetachedUnit)0x004a5da0)(&pending, desired.type, owner);
             if (!live) return FALSE;
-            unsigned short id;
             memcpy(&id, live + 0x94, sizeof id);
             if (registry[id] != live) return FALSE;
-            if (id != desired.id) {
+            if (preserve_id && id != desired.id) {
                 ((void (__thiscall *)(void *, unsigned))0x00470810)(registry, id);
                 ((void (__thiscall *)(void *, void *, unsigned))0x00469350)(registry, live, desired.id);
                 id = (unsigned short)desired.id;
@@ -440,14 +492,19 @@ static BOOL full_replay_units(const ExchangeJson *json, unsigned list, unsigned 
                 ((GameMethod)0x004965f0)(live);
             short grid[2];
             memcpy(grid, live + 0xe3, sizeof grid);
-            if (grid[0] != desired.tile.x || grid[1] != desired.tile.y) return FALSE;
+            if (grid[0] != desired.tile.x || grid[1] != desired.tile.y)
+                return fail_replay_unit(desired.id, "engine rejected starting tile");
             CampaignPlacement *placement = HeapAlloc(GetProcessHeap(), 0, sizeof *placement);
             if (!placement) return FALSE;
             *placement = (CampaignPlacement){.next = campaign_placements, .province = province,
-                .unit = live, .point = desired.tile, .id = (unsigned short)desired.id};
+                .unit = live, .point = desired.tile, .id = id};
             campaign_placements = placement;
         }
+        retain_campaign_import_unit(id);
     }
+    // Some province exits restore stock AI forces. Keep only the selected
+    // owner's authored roster once the game has released its live groups.
+    if (reconcile) campaign_import.replayed_province = province;
     return TRUE;
 }
 
@@ -568,11 +625,15 @@ static BOOL step_campaign_import_province(unsigned char *province) {
             fail_campaign_import("Invalid full-state province record");
         } else {
             const ExportProvince *prior = &import->baseline.provinces[id];
+            BOOL reconcile = !campaign_province_has_enabled_mission(id);
             if (!full_replay_province_buildings(json, fields[2], province,
                     import->baseline.buildings + prior->first_building, prior->building_count))
                 fail_full_province_import("Invalid full-state building edit", id);
-            else if (!full_replay_units(json, fields[3], province,
-                    import->baseline.units + prior->first_unit, prior->unit_count))
+            else if (!full_units_match(json, fields[3], import->baseline.units + prior->first_unit,
+                                      prior->unit_count)
+                && !full_replay_units(json, fields[3], province,
+                    import->baseline.units + prior->first_unit, prior->unit_count,
+                    prophecy_mission_slots[id] && reconcile, reconcile) && !import->error[0])
                 fail_full_province_import("Invalid full-state starting unit edit", id);
         }
     } else if (!exchange_province_fields(json, import->province, fields)) {
@@ -606,8 +667,16 @@ static BOOL step_campaign_import_realm(void) {
         || !prophecy_overlay_data_ready
         || *(void **)0x006a42a8) return TRUE;
     if (import->error[0]) {
-        campaign_editor_notice = import->error;
+        strcpy(campaign_exchange_notice, import->error);
+        campaign_show_import_error = TRUE;
+        campaign_editor_notice = campaign_province_notice = NULL;
+        ((void (__cdecl *)(void))0x00494900)();
         return TRUE;
+    }
+    if (import->replayed_province) {
+        unsigned char *province = import->replayed_province;
+        import->replayed_province = NULL;
+        if (!prune_campaign_import_roster(province)) return TRUE;
     }
     if (import->entering) {
         fail_campaign_import("Province could not open");

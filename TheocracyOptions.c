@@ -662,6 +662,60 @@ static unsigned char __thiscall check_world_pointer_bounds(void *, const GamePoi
 #include "RealmWide.h"
 #include "JewelryProduction.h"
 
+#ifdef THEOCRACY_CAMPAIGN_PREVIEW
+// SetupFormation can have neither of its requested templates after a roster transfer.
+// In a custom world leave the team in place when formation 3 has no layout.
+static const void *const campaign_formation_stock = (void *)0x004446a2;
+static const void *const campaign_formation_done = (void *)0x00444bbc;
+__attribute__((naked)) static void campaign_missing_formation(void) {
+    __asm__ volatile(
+        "cmpl $0, %[custom]\n\t"
+        "jne 1f\n\t"
+        "xorl %%eax, %%eax\n\t"
+        "leal 0x880(%%esp), %%ecx\n\t"
+        "jmp *%[resume]\n"
+        "1: jmp *%[done]\n"
+        : : [custom] "m" (custom_campaign_active),
+            [resume] "m" (campaign_formation_stock), [done] "m" (campaign_formation_done));
+}
+
+static BOOL campaign_initial_stock_hook_ready;
+
+// GetFreeStorage normally subtracts total goods from capacity using unsigned
+// arithmetic. Starting stock can exceed capacity in an imported custom campaign.
+__attribute__((naked)) static void campaign_free_storage(void) {
+    __asm__ volatile(
+        "subl %%esi, %%eax\n\t"
+        "jae 1f\n\t"
+        "cmpl $0, %[custom]\n\t"
+        "je 1f\n\t"
+        "xorl %%eax, %%eax\n"
+        "1: popl %%edi\n\t"
+        "popl %%esi\n\t"
+        "ret\n"
+        : : [custom] "m" (custom_campaign_active));
+}
+
+static void install_campaign_initial_stock_hook(void) {
+    unsigned char *site = (void *)0x0047071b;
+    const unsigned char stock[] = {0x2b, 0xc6, 0x5f, 0x5e, 0xc3};
+    unsigned char jump[] = {0xe9, 0, 0, 0, 0};
+    DWORD offset = (DWORD)(uintptr_t)campaign_free_storage - ((DWORD)(uintptr_t)site + 5);
+    memcpy(jump + 1, &offset, sizeof offset);
+    campaign_initial_stock_hook_ready =
+        !memcmp(site, stock, sizeof stock) && realm_patch(site, jump, sizeof jump);
+}
+
+static void install_campaign_formation_fallback(void) {
+    unsigned char *site = (void *)0x00444699;
+    const unsigned char stock[] = {0x33, 0xc0, 0x8d, 0x8c, 0x24, 0x80, 0x08, 0, 0};
+    unsigned char jump[] = {0xe9, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90};
+    DWORD offset = (DWORD)(uintptr_t)campaign_missing_formation - ((DWORD)(uintptr_t)site + 5);
+    memcpy(jump + 1, &offset, sizeof offset);
+    if (!memcmp(site, stock, sizeof stock)) realm_patch(site, jump, sizeof jump);
+}
+#endif
+
 static void install_cursor_region_clip(void) {
     // Stock intersects here before it submits to the selected surface backend.
     unsigned char *entry = (void *)0x00563730;
@@ -1300,6 +1354,8 @@ __declspec(dllexport) int __cdecl TheocracyOptions(void) {
     install_cursor_region_clip();
 #ifdef THEOCRACY_CAMPAIGN_PREVIEW
     install_campaign_mission_hooks();
+    install_campaign_formation_fallback();
+    install_campaign_initial_stock_hook();
 #ifdef THEOCRACY_CAMPAIGN_PREVIEW
     install_campaign_invasion();
 #endif
@@ -2501,6 +2557,7 @@ static char campaign_row_labels[CAMPAIGN_ROW_COUNT][80];
 static void *campaign_browser_dialog;
 static const char *campaign_browser_notice, *campaign_browser_help;
 static char campaign_exchange_notice[128];
+static BOOL campaign_show_import_error;
 static unsigned campaign_browser_result;
 static int campaign_browser_focus = -1;
 static unsigned char campaign_browser_controls[CAMPAIGN_EXPORT - CAMPAIGN_ROW_COMMAND + 2][0xe0]
@@ -3212,6 +3269,10 @@ static void update_campaign_ownership_palette(void) {
     ((GameMethod)0x005186e0)(realm);
 }
 
+static BOOL campaign_province_has_enabled_mission(unsigned province_id) {
+    return (prophecy_mission_slots[province_id] & ~campaign_draft_missions) != 0;
+}
+
 static const char *transfer_campaign_province_staged(unsigned province_id, BOOL batch) {
     typedef void (__thiscall *TransferOwner)(void *, unsigned, unsigned);
     typedef void *(__thiscall *GetTribe)(void *, unsigned);
@@ -3221,8 +3282,8 @@ static const char *transfer_campaign_province_staged(unsigned province_id, BOOL 
     void *session = *(void **)0x00610664;
     if (!session || !provinces || province_id >= PROPHECY_PROVINCE_COUNT || !provinces[province_id])
         return "Province unavailable";
-    if (!prophecy_overlay_data_ready || prophecy_mission_slots[province_id])
-        return "Mission province ownership is protected";
+    if (!prophecy_overlay_data_ready || campaign_province_has_enabled_mission(province_id))
+        return "Disable this province's missions before assigning ownership";
     const unsigned char *province = provinces[province_id];
     unsigned old_owner = province[0x40a96];
     unsigned recipient = campaign_claim_tribe >= 0 ? (unsigned)campaign_claim_tribe
@@ -3256,7 +3317,26 @@ static const char *transfer_campaign_province_staged(unsigned province_id, BOOL 
     GetJewels get = (GetJewels)0x005440f0;
     unsigned jewels[] = {get(tribes[0]), get(tribes[1])};
     // Mode zero transfers ordinary roster members without the setup mode's forced retraining.
+    // A disabled mission's neutral llama masters remain neutral after transfer.
+    unsigned char *neutral_masters[32];
+    unsigned neutral_master_count = 0;
+    if (old_owner == CAMPAIGN_NEUTRAL && prophecy_mission_slots[province_id]) {
+        GovernorPointer first = (GovernorPointer)0x00418eb0;
+        GovernorPointer next = (GovernorPointer)0x00418ec0;
+        void *roster = (unsigned char *)province + 0x40b7f + 0x30 * CAMPAIGN_NEUTRAL;
+        for (unsigned char *unit = first(roster); unit; unit = next(unit)) {
+            if (unit[0xaf] != 30) continue;
+            if (neutral_master_count == ARRAYSIZE(neutral_masters))
+                return "This mission has too many neutral llama masters to transfer";
+            neutral_masters[neutral_master_count++] = unit;
+        }
+    }
     ((TransferOwner)0x004d2fd0)((void *)province, recipient, 0);
+    typedef void (__thiscall *TransferLooseUnit)(void *, void *, unsigned, unsigned);
+    TransferLooseUnit transfer_unit = (TransferLooseUnit)(*(void ***)province)[0xbc / 4];
+    for (unsigned i = 0; i < neutral_master_count; ++i)
+        if (neutral_masters[i][0xae] != CAMPAIGN_NEUTRAL)
+            transfer_unit((void *)province, neutral_masters[i], CAMPAIGN_NEUTRAL, 1);
     for (unsigned i = 0; i < 2; ++i) {
         unsigned after = get(tribes[i]);
         if (after < jewels[i]) ((ChangeJewels)0x00544100)(tribes[i], jewels[i] - after);
@@ -3903,7 +3983,7 @@ static const char *confirm_campaign_clear_units(void *province, BOOL in_province
     unsigned id = 0;
     while (id < PROPHECY_PROVINCE_COUNT && provinces[id] != province) ++id;
     if (id == PROPHECY_PROVINCE_COUNT) return "Province unavailable";
-    if (prophecy_mission_slots[id]) return "Mission rosters are protected";
+    if (campaign_province_has_enabled_mission(id)) return "Disable this province's missions before clearing units";
     const char *name = ((RealmProvinceName)0x0051aa00)(realm, province);
     char confirmation[80];
     snprintf(confirmation, sizeof confirmation, "Remove all units from %.48s?", name ? name : "this province");
@@ -4280,6 +4360,8 @@ static unsigned char __thiscall campaign_text_input(void *panel, const unsigned 
 static void draw_campaign_browser_frame(ProvinceSurface *surface, GamePoint origin, const GameRect *clip,
                                         const GameRect *bounds);
 
+static BOOL campaign_picker_used_in_event_batch;
+
 static void pump_campaign_modal(void *mode, void *panel, unsigned *result,
                                 void (__thiscall *handle)(void *, const GameEvent *)) {
     typedef void *(__thiscall *PopDisplayEvent)(void *, GameEvent *);
@@ -4292,6 +4374,7 @@ static void pump_campaign_modal(void *mode, void *panel, unsigned *result,
     BOOL painted = FALSE;
     ++campaign_native_modal_depth;
     while (!*result && !*((volatile unsigned char *)panel + 0x48)) {
+        campaign_picker_used_in_event_batch = FALSE;
         ((GameMethod)0x0054f3b0)(mode);
         GameEvent event;
         while (!*result && (((PopDisplayEvent)0x0044db20)(mode, &event), event.control)) {
@@ -4553,8 +4636,8 @@ static const char *assign_campaign_province(unsigned province_id) {
     const unsigned char *const *provinces = campaign_provinces();
     if (!realm || !provinces || province_id >= PROPHECY_PROVINCE_COUNT || !provinces[province_id])
         return "Province unavailable";
-    if (!prophecy_overlay_data_ready || prophecy_mission_slots[province_id])
-        return "Mission province ownership is protected";
+    if (!prophecy_overlay_data_ready || campaign_province_has_enabled_mission(province_id))
+        return "Disable this province's missions before assigning ownership";
     const char *name = ((RealmProvinceName)0x0051aa00)(realm, provinces[province_id]);
     if (!name || !*name) name = "this province";
     int tribe = pick_campaign_owner("Assign province", name);
@@ -5118,6 +5201,10 @@ static unsigned char __thiscall campaign_browser_input(void *panel, const unsign
 static void __thiscall campaign_browser_event(void *panel, const GameEvent *event) {
     if (!event || !event->control) return;
     const unsigned action = *(unsigned short *)((unsigned char *)event->control + 0x38);
+    BOOL opens_picker = action == CAMPAIGN_IMPORT
+        || (campaign_choose_export && (action == CAMPAIGN_NEW_GAME
+            || (action >= CAMPAIGN_LOAD_ROW && action < CAMPAIGN_LOAD_ROW + CAMPAIGN_ROW_COUNT)));
+    if (opens_picker && campaign_picker_used_in_event_batch) return;
     if (action == CAMPAIGN_BACK && campaign_browser_selected < 0)
         campaign_browser_result = 1;
     else if (action == 13 || (action >= CAMPAIGN_ROW_COMMAND && action <= CAMPAIGN_EXPORT)) {
@@ -5140,15 +5227,16 @@ static void __thiscall campaign_browser_event(void *panel, const GameEvent *even
 typedef struct {
     WCHAR *path;
     DWORD capacity;
-    BOOL failed;
+    BOOL failed, saving;
+    HWND owner;
+    const WCHAR *initial_directory;
 } CampaignImportPicker;
 
-static DWORD WINAPI run_campaign_import_picker(void *state) {
+static BOOL run_campaign_file_picker(CampaignImportPicker *picker) {
     typedef BOOL (WINAPI *OpenFileDialog)(LPOPENFILENAMEW);
     typedef DWORD (WINAPI *DialogError)(void);
-    CampaignImportPicker *picker = state;
     HMODULE library = LoadLibraryExW(L"comdlg32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    OpenFileDialog open_file = library ? (OpenFileDialog)GetProcAddress(library, "GetOpenFileNameW") : NULL;
+    OpenFileDialog open_file = library ? (OpenFileDialog)GetProcAddress(library, picker->saving ? "GetSaveFileNameW" : "GetOpenFileNameW") : NULL;
     DialogError dialog_error = library ? (DialogError)GetProcAddress(library, "CommDlgExtendedError") : NULL;
     OPENFILENAMEW dialog = {
         .lStructSize = sizeof dialog,
@@ -5156,8 +5244,11 @@ static DWORD WINAPI run_campaign_import_picker(void *state) {
         .nFilterIndex = 1,
         .lpstrFile = picker->path,
         .nMaxFile = picker->capacity,
-        .lpstrTitle = L"Import Campaign",
-        .Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY,
+        .hwndOwner = picker->owner,
+        .lpstrInitialDir = picker->initial_directory,
+        .lpstrTitle = picker->saving ? L"Export Campaign" : L"Import Campaign",
+        .Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY
+            | (picker->saving ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST),
         .lpstrDefExt = L"json",
     };
     BOOL selected = open_file && open_file(&dialog);
@@ -5166,33 +5257,26 @@ static DWORD WINAPI run_campaign_import_picker(void *state) {
     return selected;
 }
 
-static BOOL pick_campaign_import_path(WCHAR *path, DWORD capacity) {
-    *path = L'\0';
+static BOOL pick_campaign_exchange_path(WCHAR *path, DWORD capacity, BOOL saving) {
+    if (campaign_picker_used_in_event_batch) return FALSE;
+    campaign_picker_used_in_event_batch = TRUE;
+    lstrcpynW(path, saving ? L"campaign-export.json" : L"", capacity);
+    WCHAR catalog_directory[MAX_PATH];
+    BOOL has_catalog = MultiByteToWideChar(CP_ACP, 0, campaign_browser_root, -1,
+                                           catalog_directory, ARRAYSIZE(catalog_directory)) != 0;
     WCHAR game_directory[MAX_PATH];
     DWORD length = GetCurrentDirectoryW(ARRAYSIZE(game_directory), game_directory);
     if (!length || length >= ARRAYSIZE(game_directory)) {
         campaign_browser_notice = "Could not read the game's working directory.";
         return FALSE;
     }
-    CampaignImportPicker picker = {.path = path, .capacity = capacity};
-    // The game owns its message queue. Keep the Windows modal pump on a separate thread.
-    HANDLE worker = CreateThread(NULL, 0, run_campaign_import_picker, &picker, 0, NULL);
-    if (!worker) {
-        campaign_browser_notice = "Could not open the Windows file picker.";
-        return FALSE;
-    }
-    // Shell cleanup may send messages back to the game window. Dispatch
-    // those sends while keeping queued game input out of the import action.
-    while (MsgWaitForMultipleObjectsEx(1, &worker, INFINITE, QS_SENDMESSAGE,
-                                       MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 + 1) {
-        MSG message;
-        PeekMessageW(&message, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
-    }
-    // Keep the picker's output buffer alive if the message wait fails.
-    WaitForSingleObject(worker, INFINITE);
-    DWORD selected = FALSE;
-    GetExitCodeThread(worker, &selected);
-    CloseHandle(worker);
+    CampaignImportPicker picker = {
+        .path = path, .capacity = capacity, .saving = saving,
+        .owner = GetActiveWindow(),
+        .initial_directory = has_catalog ? catalog_directory : NULL,
+    };
+    // The owner and its Windows modal dialog must share the same message queue.
+    BOOL selected = run_campaign_file_picker(&picker);
     // The engine uses relative data paths even after the Shell dialog closes.
     if (!SetCurrentDirectoryW(game_directory)) {
         campaign_browser_notice = "Could not restore the game's working directory.";
@@ -5200,31 +5284,6 @@ static BOOL pick_campaign_import_path(WCHAR *path, DWORD capacity) {
     }
     if (picker.failed) campaign_browser_notice = "Could not open the Windows file picker.";
     return selected != FALSE;
-}
-
-static BOOL prompt_campaign_export_path(WCHAR path[MAX_PATH]) {
-    WCHAR name[65], root[MAX_PATH];
-    if (!campaign_native_text("Export Campaign",
-                              "Enter a JSON filename in Custom Campaigns.",
-                              L"campaign-export.json",
-                              name, ARRAYSIZE(name))) return FALSE;
-    size_t length = wcslen(name);
-    if (length <= 5 || _wcsicmp(name + length - 5, L".json")
-        || wcspbrk(name, L"\\/:*?\"<>|") || name[0] == '.'
-        || !MultiByteToWideChar(CP_ACP, 0, campaign_browser_root, -1, root, ARRAYSIZE(root))) {
-        campaign_browser_notice = "Enter a JSON filename in Custom Campaigns.";
-        return FALSE;
-    }
-    int written = _snwprintf(path, MAX_PATH, L"%ls\\%ls", root, name);
-    if (written < 0 || written >= MAX_PATH) {
-        campaign_browser_notice = "The JSON campaign path is too long.";
-        return FALSE;
-    }
-    if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
-        campaign_browser_notice = "A file with this name already exists.";
-        return FALSE;
-    }
-    return TRUE;
 }
 
 static int open_campaign_browser(void) {
@@ -5267,7 +5326,8 @@ static int open_campaign_browser(void) {
     campaign_progress_next = FALSE;
     campaign_browser_result = 0;
     campaign_browser_focus = -1;
-    campaign_browser_notice = NULL;
+    campaign_browser_notice = campaign_show_import_error ? campaign_exchange_notice : NULL;
+    campaign_show_import_error = FALSE;
     read_campaign_page();
     position_campaign_browser();
     ((ShowPanel)0x00471fb0)(engine, panel, 1);
@@ -5355,7 +5415,7 @@ __declspec(dllexport) int __cdecl TheocracyMenuAction(
     if (action == 14) return open_campaign_browser();
     if (action == CAMPAIGN_IMPORT && campaign_browser_dialog && campaign_browser_selected < 0) {
         WCHAR path[1024];
-        if (!pick_campaign_import_path(path, ARRAYSIZE(path))) return 0;
+        if (!pick_campaign_exchange_path(path, ARRAYSIZE(path), FALSE)) return 0;
         char *source = read_campaign_import_file(path, &campaign_browser_notice);
         if (!source) return 0;
         if (queue_campaign_import(campaign_browser_root, source, campaign_exchange_notice,
@@ -5415,7 +5475,7 @@ __declspec(dllexport) int __cdecl TheocracyMenuAction(
                 return 0;
             }
             WCHAR path[MAX_PATH];
-            if (prompt_campaign_export_path(path)) {
+            if (pick_campaign_exchange_path(path, ARRAYSIZE(path), TRUE)) {
                 if (queue_campaign_export(entry, slot, path, TRUE)) return 4;
                 campaign_browser_notice = "Could not open the selected campaign for export.";
             }
@@ -6335,7 +6395,8 @@ static void position_campaign_starters(unsigned char *province) {
     const unsigned char *const *provinces = campaign_provinces();
     if (!provinces) return;
     for (unsigned id = 0; id < PROPHECY_PROVINCE_COUNT; ++id)
-        if (provinces[id] == province && prophecy_mission_slots[id]) return;
+        if (provinces[id] == province && (prophecy_mission_slots[id]
+            & ~(campaign_editing ? campaign_draft_missions : campaign_disabled_missions))) return;
 
     GovernorPointer first = (GovernorPointer)0x00418eb0;
     GovernorPointer next = (GovernorPointer)0x00418ec0;

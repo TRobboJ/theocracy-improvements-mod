@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1
+
+- Campaign import opens a single Windows file picker on the game window's UI thread. Cancel returns to the campaign browser, and failed imports report the problem without leaving the editor stuck.
+- Campaign export uses Windows Save As so authors can choose the folder and filename.
+- Mission provinces can be reassigned after disabling their missions. Nine Hills keeps its neutral llama masters.
+- Full campaign imports preserve authored rosters, support Llamas, Llama Masters, and Traders, and allow starting stock above normal storage capacity. Fixed a missing AI formation template crash when preparing an imported province.
+- Centered the Realm quit confirmation in 4:3 and Wide Viewport.
+
+The Custom Campaigns editor remains a work in progress and needs more testing.
+
 ## 0.3.0
 
 - Added the Custom Campaigns editor. Copy Prophecy or start fresh, edit Realm and Province settings, and publish campaigns with separate saves.
