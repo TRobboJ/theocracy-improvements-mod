@@ -90,6 +90,14 @@ which priests and spells do this, then investigate a toggle on the priest's
 command panel. With auto-cast off, priests should still accept manual spell
 commands. Turning it back on should restore stock behavior.
 
+### Fix priest spell effects persisting after leaving Province View
+
+Beneficial priest spell effects reportedly become permanent if the player
+leaves Province View while they are active. This can trivialize encounters.
+Reproduce with a temporary buff, then check that it expires after returning
+to the province and after saving and reloading. The affected spells and
+the cause still need verification.
+
 ### Add diminishing returns to stacked spells
 
 Spells are reported to stack at full strength. The Spirit school's

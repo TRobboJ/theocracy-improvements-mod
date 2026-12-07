@@ -99,6 +99,18 @@ static GamePoint project_prophecy_anchor(GamePoint point, GamePoint origin, Game
     return (GamePoint){origin.x + point.x - camera.x, origin.y + point.y - camera.y};
 }
 
+static unsigned unresolved_prophecy_missions(const unsigned char *const *missions, unsigned slots) {
+    if (!missions) return slots;
+    // The native mission record uses +0x2c for terminal outcomes:
+    // 1 is success, 2 is failure. Pending and active missions both use 0.
+    for (unsigned id = 1; slots && id <= 11; ++id) {
+        unsigned bit = 1u << id;
+        if ((slots & bit) && missions[id] && missions[id][0x2c])
+            slots &= ~bit;
+    }
+    return slots;
+}
+
 static unsigned disclosed_prophecy_missions(const unsigned char *const *missions,
         unsigned slots, const void *province) {
     /* These handlers activate via the native briefing scene. Other
@@ -545,6 +557,7 @@ static void __thiscall draw_prophecy_resources(void *panel, void *surface,
         if (custom_campaign_active && !editing && campaign_active_sources.present)
             slots = campaign_active_sources.missions[id] & ~disabled_missions;
 #endif
+        if (!editing) slots = unresolved_prophecy_missions(missions, slots);
         if (missions && province[0x40a21])
             disclosed_slots[id] = disclosed_prophecy_missions(missions, slots, province);
         unsigned mask = prophecy_resources[id];

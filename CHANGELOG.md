@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- The Realm resource overlay hides an individual mission marker after the mission succeeds or fails. Unresolved missions and available resource markers stay visible.
+
+The Custom Campaigns editor remains a work in progress and needs more testing.
+
 ## 0.3.1
 
 - Campaign import opens a single Windows file picker on the game window's UI thread. Cancel returns to the campaign browser, and failed imports report the problem without leaving the editor stuck.
