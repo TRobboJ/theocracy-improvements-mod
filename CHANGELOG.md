@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- Jewel Maker forecasts now use the same configured worker category as the production tick.
+- The Monthly Production tooltip explains that the estimate uses the current gold and jade stocks.
+
 ## 0.3.2
 
 - The Realm resource overlay hides an individual mission marker after the mission succeeds or fails. Unresolved missions and available resource markers stay visible.

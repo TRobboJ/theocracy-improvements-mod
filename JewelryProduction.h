@@ -15,8 +15,12 @@ static unsigned jewelry_capacity(unsigned supply, unsigned cost, unsigned batche
 static double __thiscall jewelry_monthly_output(const unsigned char *workshop, unsigned period) {
     typedef unsigned short (__thiscall *Staff)(const void *, unsigned);
     typedef unsigned (__thiscall *Goods)(const void *, unsigned);
+    typedef unsigned char (__thiscall *WorkerCategory)(const void *);
+    void *const *methods = *(void *const *const *)workshop;
+    unsigned worker_category = ((WorkerCategory)methods[0x50 / 4])(workshop);
+    if (worker_category == 0x2a) return 0;
     Staff staff = (Staff)0x00412320;
-    unsigned slaves = staff(workshop, 25), jewelers = staff(workshop, 14);
+    unsigned slaves = staff(workshop, 25), jewelers = staff(workshop, worker_category);
     unsigned clock_scale = *(const unsigned *)0x006bd3a0;
     const void *province = *(const void *const *)(workshop + 0x36);
     if (!slaves || !clock_scale || !province) return 0;
@@ -42,6 +46,12 @@ static double __thiscall jewelry_monthly_output(const unsigned char *workshop, u
         + (double)gold_only * recipes[6];
 }
 
+static void __thiscall set_jewelry_forecast_hint(void *control, const char *stock_hint) {
+    typedef void (__thiscall *SetHint)(void *, const char *);
+    (void)stock_hint;
+    ((SetHint)0x0044d6d0)(control, "Monthly estimate with current gold and jade stocks.");
+}
+
 static void install_jewelry_production(void) {
     // The tick already handles a workshop staffed only by slaves. Its opening
     // branch skipped that path whenever the jeweler count happened to be zero.
@@ -51,9 +61,12 @@ static void install_jewelry_production(void) {
     const unsigned char allow_slaves[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
     const void *forecast = jewelry_monthly_output;
     if (*forecast_slot != 0x00470000 || memcmp(gate, stock, sizeof stock)) return;
-    if (realm_patch(gate, allow_slaves, sizeof allow_slaves)
-        && !realm_patch(forecast_slot, &forecast, sizeof forecast))
+    if (!realm_patch(gate, allow_slaves, sizeof allow_slaves)) return;
+    if (!realm_patch(forecast_slot, &forecast, sizeof forecast)) {
         realm_patch(gate, stock, sizeof stock);
+        return;
+    }
+    realm_redirect(0x00507c12, 0x0044d6d0, set_jewelry_forecast_hint);
 }
 
 #endif
